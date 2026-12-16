@@ -1088,10 +1088,6 @@
 
   function buildCampaignSummary(rows, now) {
     const card = el('section', 'sum-card sum-camp');
-    const head = el('div', 'sum-head');
-    head.appendChild(el('h3', '', '🎯 체험단 신청'));
-    head.appendChild(el('span', 'sum-chip', '24시간 집계'));
-    card.appendChild(head);
 
     let applied = 0;
     let pending = 0;
@@ -1104,6 +1100,14 @@
       failed += row.camp.failedCount;
       if (row.camp.example) hasExample = true;
     });
+
+    const head = el('div', 'sum-head');
+    head.appendChild(el('h3', '', '🎯 체험단 신청'));
+    const chips = el('div', 'sum-chips');
+    if (hasExample) chips.appendChild(el('span', 'sum-flag', '예시 포함'));
+    chips.appendChild(el('span', 'sum-chip', '24시간 집계'));
+    head.appendChild(chips);
+    card.appendChild(head);
 
     const winsOpen = openWins();
     const metrics = el('div', 'sum-metrics');
@@ -1145,12 +1149,6 @@
       table.appendChild(line);
     });
     card.appendChild(table);
-
-    if (hasExample) {
-      const note = el('div', 'sum-total');
-      note.appendChild(el('span', 'sum-flag', '예시 포함'));
-      card.appendChild(note);
-    }
 
     // 당첨 내용 — 완료를 누를 때까지 남는 목록
     const winBlock = el('div', 'win-block');

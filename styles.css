@@ -676,6 +676,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
 }
 .sum-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .sum-head h3 { margin: 0; font-size: 15px; font-weight: 800; color: #473660; letter-spacing: -0.01em; }
+.sum-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
 .sum-chip {
   font-size: 10.5px; font-weight: 800; color: #7250bd;
   background: rgba(240, 232, 255, 0.95);
@@ -707,7 +708,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   margin-top: 10px; padding-top: 10px;
   border-top: 1px dashed rgba(200, 178, 235, 0.6);
   font-size: 12.5px; font-weight: 700; color: #6f6188;
-  display: flex; align-items: center; flex-wrap: wrap; gap: 3px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0;
 }
 .sum-total strong { font-size: 15px; color: #5a3f8a; font-variant-numeric: tabular-nums; padding: 0 1px; }
 .sum-flag {
