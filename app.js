@@ -935,6 +935,10 @@
   }
 
   function campaignTitle(r) {
+    if (r.winTitle) {
+      const base = String(r.title || r.winTitle).replace(/^🏆\s*/, '').trim();
+      return '🏆 ' + (base || r.winTitle);
+    }
     if (r.title) return r.title;
     const ch = CAMP_CHANNEL[r.owner] || '카톡';
     if (r.kind === 'wish') return '[' + ch + ' 위시 삭제] 삭제 ' + r.deletedCount + '건 · 잔여 ' + r.remainingCount + '건';
@@ -1226,7 +1230,7 @@
     if (c.example) tags.appendChild(el('span', 'badge badge-example', '예시'));
     main.appendChild(tags);
 
-    main.appendChild(el('h4', 'record-title', (c.winTitle ? '🏆 ' : '') + campaignTitle(c)));
+    main.appendChild(el('h4', 'record-title', campaignTitle(c)));
 
     if (!c.winTitle && hasCounts(c)) {
       const metrics = el('div', 'camp-metrics');
@@ -1811,7 +1815,7 @@
           records.push(Object.assign({}, base, {
             winTitle: winTitle,
             completed: false,
-            title: '🏆 ' + winTitle
+            title: winTitle
           }));
         });
       }
