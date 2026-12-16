@@ -292,7 +292,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   margin-bottom: 14px;
 }
 .panel-head h2 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: #6a4c58; }
-.panel-head h2::before { content: "✿ "; color: #ffc0d2; font-weight: 700; }
+#statusTitle::before { content: "✿ "; color: #ffc0d2; font-weight: 700; }
 .panel-sub { margin: 4px 0 0; font-size: 13px; color: var(--ink-faint); font-weight: 600; }
 .panel-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .soft-chip {
