@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#fff7f1" />
   <link rel="icon" type="image/png" href="assets/characters/office-logo.png" />
   <link rel="apple-touch-icon" href="assets/characters/office-logo.png" />
-  <link rel="stylesheet" href="styles.css?v=20261216e" />
+  <link rel="stylesheet" href="styles.css?v=20261217a" />
 </head>
 <body>
   <div class="bg-orbs" aria-hidden="true">
@@ -70,7 +70,7 @@
         </div>
         <div class="stat-card" role="listitem">
           <strong class="stat-value" id="statSns">3</strong>
-          <span class="stat-label">SNS 기록</span>
+          <span class="stat-label">블로그·인스타</span>
         </div>
         <div class="stat-card" role="listitem" title="미완료 당첨 + 24시간 이내 집계 중인 체험단 보고">
           <strong class="stat-value" id="statCampaign">0</strong>
@@ -120,15 +120,16 @@
       <div class="panel-head">
         <div>
           <h2>📝 오피스방</h2>
-          <p class="panel-sub">쏘소소쏘 AI 오피스 SNS 제작 기록 모음</p>
+          <p class="panel-sub">쏘소소쏘 AI 오피스 · 📝 블로그 / 📸 인스타 제작 기록과 업로드 완료 표시</p>
         </div>
         <span class="soft-chip" id="snsCountChip">총 3건</span>
       </div>
+      <div class="chip-row filter-row sns-filter-row" id="snsFilters" role="tablist" aria-label="블로그·인스타 채널 필터"></div>
       <div class="record-list" id="snsList"></div>
     </section>
 
     <details class="glass panel form-panel" id="snsFormPanel" hidden>
-      <summary><span class="plus">＋</span> 새 SNS 기록 추가</summary>
+      <summary><span class="plus">＋</span> 새 기록 추가 (📝 블로그 / 📸 인스타)</summary>
       <form class="record-form" id="snsForm" autocomplete="off">
         <div class="form-grid">
           <label class="field">
@@ -137,7 +138,7 @@
           </label>
           <label class="field">
             <span>채널</span>
-            <select id="snsChannel"></select>
+            <select id="snsChannel" aria-label="채널 (블로그·인스타)"></select>
           </label>
           <label class="field field-wide">
             <span>제목</span>
@@ -153,7 +154,7 @@
           </label>
         </div>
         <div class="form-actions">
-          <button type="submit" class="btn primary">SNS 기록 등록</button>
+          <button type="submit" class="btn primary">기록 등록</button>
         </div>
       </form>
     </details>
@@ -294,6 +295,6 @@
   <script src="firebase-config.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
-  <script src="app.js?v=20261216e"></script>
+  <script src="app.js?v=20261217a"></script>
 </body>
 </html>

@@ -36,7 +36,18 @@
   const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
   const DAY_MS = 24 * 60 * 60 * 1000;
 
-  const SNS_CHANNELS = ['블로그', '네이버 블로그', '인스타 릴스', '인스타 카드뉴스', '유튜브 쇼츠', '기타'];
+  // 오피스방 기록은 📝 블로그 / 📸 인스타 로 나눠서 보여준다.
+  // Firebase에는 channel: "blog" | "insta" | "etc" 로 저장하고, 세부 채널은 channelDetail(예: 네이버 블로그)에 둔다.
+  const SNS_CHANNEL_GROUPS = [
+    { id: 'blog', emoji: '📝', label: '블로그', cls: 'ch-blog', chipCls: 'chip-blog',
+      details: ['네이버 블로그', '티스토리 블로그', '블로그'] },
+    { id: 'insta', emoji: '📸', label: '인스타', cls: 'ch-insta', chipCls: 'chip-insta',
+      details: ['인스타 릴스', '인스타 카드뉴스', '인스타 피드'] },
+    { id: 'etc', emoji: '📦', label: '기타', cls: 'ch-etc', chipCls: 'chip-etc',
+      details: ['유튜브 쇼츠', '기타'] }
+  ];
+  const SNS_INSTA_RE = /인스타|인스타그램|릴스|reels?|카드뉴스|ssososose|instagram/i;
+  const SNS_BLOG_RE = /블로그|blog|네이버|naver|티스토리|tistory/i;
   const SNS_STATUS = ['제작 예정', '제작 중', 'QA 진행', '발행 완료', '업로드 완료'];
 
   const CAMP_OWNERS = ['피클', '루비', '뮤즈1', '뮤즈2'];
@@ -66,6 +77,7 @@
     cycleStart: 0,            // 가장 최근에 지난 아침 6시 (한국 시간)
     activeTab: 'chat',
     campaignFilter: '전체',
+    snsFilter: 'all',         // 'all' | 'blog' | 'insta' | 'etc'
     speaker: 'owner'
   };
 
@@ -295,6 +307,67 @@
     });
   }
 
+  /* --- 블로그 / 인스타 채널 판별 · 업로드 완료 상태 --- */
+  function snsGroupMeta(id) {
+    for (let i = 0; i < SNS_CHANNEL_GROUPS.length; i++) {
+      if (SNS_CHANNEL_GROUPS[i].id === id) return SNS_CHANNEL_GROUPS[i];
+    }
+    return SNS_CHANNEL_GROUPS[2];
+  }
+
+  // channel이 'blog'/'insta'/'etc'면 그대로 쓰고,
+  // 예전 기록처럼 한국어 채널명(또는 제목·메모)만 있으면 문구로 블로그/인스타를 판별한다.
+  function snsGroupOf(rec) {
+    const r = rec || {};
+    const raw = String(r.channel || '').trim();
+    const low = raw.toLowerCase();
+    if (low === 'blog' || low === 'insta' || low === 'etc') return low;
+
+    const chBag = raw + ' ' + String(r.channelDetail || '');
+    if (SNS_INSTA_RE.test(chBag)) return 'insta';
+    if (SNS_BLOG_RE.test(chBag)) return 'blog';
+
+    const bag = String(r.title || '') + ' ' + String(r.note || '') + ' ' + String(r.status || '');
+    if (SNS_INSTA_RE.test(bag)) return 'insta';
+    if (SNS_BLOG_RE.test(bag)) return 'blog';
+    return 'etc';
+  }
+
+  function snsDetailOf(rec) {
+    const r = rec || {};
+    const meta = snsGroupMeta(snsGroupOf(r));
+    let detail = String(r.channelDetail || '').trim();
+    if (!detail) {
+      const raw = String(r.channel || '').trim();
+      if (raw && raw.toLowerCase() !== meta.id) detail = raw;
+    }
+    return (detail && detail !== meta.label) ? detail : '';
+  }
+
+  function isSnsUploaded(rec) {
+    if (!rec) return false;
+    if (rec.uploaded === true || rec.uploaded === 'true' || rec.uploaded === 1) return true;
+    if (rec.uploaded === false || rec.uploaded === 'false' || rec.uploaded === 0) return false;
+    return Number(rec.uploadedAt) > 0;
+  }
+
+  function snsCounts() {
+    const out = { all: state.sns.length, blog: 0, insta: 0, etc: 0, uploaded: 0 };
+    state.sns.forEach(function (r) {
+      const g = snsGroupOf(r);
+      out[g] = (out[g] || 0) + 1;
+      if (isSnsUploaded(r)) out.uploaded += 1;
+    });
+    return out;
+  }
+
+  function snsUploadedAtText(rec) {
+    const ts = Number(rec && rec.uploadedAt) || 0;
+    if (!ts) return '';
+    const ms = normalizeTs(ts);
+    return fmtRecordDate(toLocalDateStr(new Date(ms))) + ' ' + fmtTime(ms);
+  }
+
   function showToast(msg) {
     const t = $('toast');
     if (!t) return;
@@ -311,19 +384,20 @@
     return [
       {
         id: 'seed-sns-1', seedId: '20261217-blog',
-        date: '2026-12-17', channel: '블로그',
+        date: '2026-12-17', channel: 'blog', channelDetail: '네이버 블로그',
         title: '2027년 연말정산 달라진 점 | 초등 학원비·카드공제·보육수당',
         status: '제작 예정', note: '주제 확정 · 제작 예정', ts: 1765860000000
       },
       {
         id: 'seed-sns-2', seedId: '20261216-reels',
-        date: '2026-12-16', channel: '인스타 릴스',
+        date: '2026-12-16', channel: 'insta', channelDetail: '인스타 릴스',
         title: '이번 주말 눈썰매장, 절반은 안 열어요',
-        status: '업로드 완료', note: 'v2 QA 통과 · @ssososose 업로드 완료', ts: 1765856400000
+        status: '업로드 완료', note: 'v2 QA 통과 · @ssososose 업로드 완료',
+        uploaded: true, ts: 1765856400000
       },
       {
         id: 'seed-sns-3', seedId: '20261215-naver',
-        date: '2026-12-15', channel: '네이버 블로그',
+        date: '2026-12-15', channel: 'blog', channelDetail: '네이버 블로그',
         title: '서울광장 스케이트장 개장 | 1,000원 예약 꿀팁',
         status: '발행 완료', note: '발행 완료', ts: 1765852800000
       }
@@ -557,7 +631,7 @@
           liveSeedTried.sns = true;
           const obj = {};
           seedSns().forEach(function (r) {
-            obj['seed-' + r.seedId] = { date: r.date, channel: r.channel, title: r.title, status: r.status, note: r.note, ts: r.ts };
+            obj['seed-' + r.seedId] = { date: r.date, channel: r.channel, channelDetail: r.channelDetail, title: r.title, status: r.status, note: r.note, ts: r.ts, uploaded: !!r.uploaded };
           });
           db.ref('office/sns').set(obj).catch(function (err) { console.warn('SNS 시드 실패', err); });
         }
@@ -653,7 +727,19 @@
   }
 
   function addSns(rec) {
-    const payload = Object.assign({}, rec, { ts: Date.now() });
+    const group = snsGroupOf(rec);
+    const uploaded = isSnsUploaded(rec);
+    const payload = Object.assign({}, rec, {
+      channel: group,
+      uploaded: uploaded,
+      ts: Date.now()
+    });
+    if (!payload.channelDetail) {
+      const raw = String(rec.channel || '').trim();
+      if (raw && raw.toLowerCase() !== group) payload.channelDetail = raw;
+    }
+    if (!uploaded) delete payload.uploadedAt;
+
     if (state.mode === 'live' && db) {
       db.ref('office/sns').push(payload).catch(function (err) {
         showToast('SNS 기록을 저장하지 못했어요: ' + friendlyError(err));
@@ -666,6 +752,38 @@
       renderTabsCounts();
     }
     showToast('SNS 기록을 추가했어요 ✨');
+  }
+
+  // 대표님 '업로드 완료' 표시 → Firebase office/sns/{id} 에 uploaded · uploadedAt 저장 (다른 기기·미니앱과 실시간 공유)
+  function setSnsUploaded(id, uploaded) {
+    const rec = state.sns.find(function (r) { return r.id === id; });
+    if (!rec) return;
+    const when = uploaded ? Date.now() : 0;
+    const before = { uploaded: rec.uploaded, uploadedAt: rec.uploadedAt };
+
+    rec.uploaded = !!uploaded;
+    rec.uploadedAt = when;
+    renderSns();
+    renderStats();
+    renderTabsCounts();
+
+    if (state.mode === 'live' && db) {
+      db.ref('office/sns/' + id).update({ uploaded: !!uploaded, uploadedAt: when })
+        .then(function () {
+          showToast(uploaded ? '업로드 완료로 표시했어요 ✅ 모든 기기에 반영돼요' : '업로드 완료를 취소했어요');
+        })
+        .catch(function (err) {
+          rec.uploaded = before.uploaded;
+          rec.uploadedAt = before.uploadedAt;
+          renderSns();
+          renderStats();
+          renderTabsCounts();
+          showToast('업로드 상태를 저장하지 못했어요: ' + friendlyError(err));
+        });
+    } else {
+      previewSave();
+      showToast(uploaded ? '업로드 완료로 표시했어요 ✅' : '업로드 완료를 취소했어요');
+    }
   }
 
   // 보고 1건 + 당첨 N건을 각각 레코드로 저장 (당첨은 campaigns/{id}/completed 로 완료 관리)
@@ -784,7 +902,9 @@
 
   function renderStats() {
     $('statWorking').textContent = workingCount() + '/5';
-    $('statSns').textContent = String(state.sns.length);
+    const counts = snsCounts();
+    $('statSns').textContent = String(counts.all);
+    $('statSns').title = '📝 블로그 ' + counts.blog + '건 · 📸 인스타 ' + counts.insta + '건 · ✅ 업로드 완료 ' + counts.uploaded + '건';
     const active = campaignActiveCount();
     $('statCampaign').textContent = String(active);
     $('statCampaign').title = '미완료 당첨 ' + openWins().length + '건 · 24시간 내 집계 중인 보고 ' + (active - openWins().length) + '명';
@@ -948,57 +1068,120 @@
     return 'badge-planned';
   }
 
-  function channelClass(channel) {
-    const c = String(channel || '');
-    if (c.indexOf('인스타') !== -1) return 'tag-channel ch-instagram';
-    if (c.indexOf('네이버') !== -1) return 'tag-channel ch-naver';
-    if (c.indexOf('블로그') !== -1) return 'tag-channel ch-blog';
-    return 'tag-channel';
+  /* --- 상단 채널 필터 칩: 전체 / 📝 블로그 / 📸 인스타 (/ 📦 기타) --- */
+  function renderSnsFilters(counts) {
+    const row = $('snsFilters');
+    if (!row) return;
+    row.textContent = '';
+
+    const opts = [{ id: 'all', label: '전체', n: counts.all, cls: '' }];
+    SNS_CHANNEL_GROUPS.forEach(function (g) {
+      if (g.id === 'etc' && !counts.etc) return;
+      opts.push({ id: g.id, label: g.emoji + ' ' + g.label, n: counts[g.id] || 0, cls: g.chipCls });
+    });
+    if (state.snsFilter !== 'all' && !opts.some(function (o) { return o.id === state.snsFilter; })) {
+      state.snsFilter = 'all';
+    }
+
+    opts.forEach(function (o) {
+      const chip = el('button', 'chip' + (o.cls ? ' ' + o.cls : '') + (state.snsFilter === o.id ? ' active' : ''), o.label + ' ' + o.n);
+      chip.type = 'button';
+      chip.dataset.filter = o.id;
+      chip.setAttribute('role', 'tab');
+      chip.setAttribute('aria-selected', state.snsFilter === o.id ? 'true' : 'false');
+      chip.addEventListener('click', function () {
+        if (state.snsFilter === o.id) return;
+        state.snsFilter = o.id;
+        renderSns();
+      });
+      row.appendChild(chip);
+    });
+  }
+
+  function snsUploadButton(rec, done) {
+    const btn = el('button', 'sns-upload-btn' + (done ? ' is-done' : ''), done ? '완료 취소' : '✅ 업로드 완료');
+    btn.type = 'button';
+    btn.dataset.snsId = rec.id;
+    btn.setAttribute('aria-pressed', done ? 'true' : 'false');
+    btn.setAttribute('aria-label', '"' + (rec.title || '기록') + '" 업로드 ' + (done ? '완료 취소' : '완료 표시'));
+    btn.addEventListener('click', function () { setSnsUploaded(rec.id, !done); });
+    return btn;
+  }
+
+  function buildSnsCard(rec) {
+    const meta = snsGroupMeta(snsGroupOf(rec));
+    const done = isSnsUploaded(rec);
+    const card = el('article', 'record-card' + (done ? ' is-uploaded' : ''));
+
+    const d = parseDateStr(rec.date);
+    const dateBox = el('div', 'record-date');
+    if (d) {
+      dateBox.appendChild(el('span', 'rd-day', pad2(d.getMonth() + 1) + '.' + pad2(d.getDate()) + ' (' + WEEKDAYS[d.getDay()] + ')'));
+      dateBox.appendChild(el('span', 'rd-week', d.getFullYear() + '년'));
+    } else {
+      dateBox.appendChild(el('span', 'rd-day', String(rec.date || '-')));
+    }
+    dateBox.title = fmtRecordDate(rec.date);
+
+    const main = el('div', 'record-main');
+    const tags = el('div', 'record-tags');
+    tags.appendChild(el('span', 'ch-badge ' + meta.cls, meta.emoji + ' ' + meta.label));
+    const detail = snsDetailOf(rec);
+    if (detail) tags.appendChild(el('span', 'ch-detail', detail));
+    tags.appendChild(el('span', 'badge ' + snsStatusClass(rec.status), rec.status || '제작 예정'));
+    if (done) {
+      const when = snsUploadedAtText(rec);
+      const up = el('span', 'badge badge-uploaded', '✅ 업로드 완료');
+      if (when) up.title = when + ' 업로드 완료';
+      tags.appendChild(up);
+    }
+
+    main.appendChild(tags);
+    main.appendChild(el('h4', 'record-title', rec.title || '(제목 없음)'));
+    if (rec.note) main.appendChild(el('p', 'record-note', rec.note));
+    if (done) {
+      const when = snsUploadedAtText(rec);
+      if (when) main.appendChild(el('p', 'record-uploaded-at', when + ' · 업로드 완료 표시'));
+    }
+
+    const action = el('div', 'record-action');
+    action.appendChild(snsUploadButton(rec, done));
+
+    card.appendChild(dateBox);
+    card.appendChild(main);
+    card.appendChild(action);
+    return card;
   }
 
   function renderSns() {
     const list = $('snsList');
     if (!list) return;
+    const counts = snsCounts();
+    renderSnsFilters(counts);
     list.textContent = '';
-    $('snsCountChip').textContent = '총 ' + state.sns.length + '건';
 
-    const items = state.sns.slice().sort(function (a, b) {
-      const d = String(b.date || '').localeCompare(String(a.date || ''));
-      if (d !== 0) return d;
+    const chip = $('snsCountChip');
+    if (chip) chip.textContent = '총 ' + counts.all + '건 · 미완료 ' + (counts.all - counts.uploaded) + '건';
+
+    const items = state.sns.filter(function (rec) {
+      return state.snsFilter === 'all' || snsGroupOf(rec) === state.snsFilter;
+    }).sort(function (a, b) {
+      const ua = isSnsUploaded(a) ? 1 : 0;
+      const ub = isSnsUploaded(b) ? 1 : 0;
+      if (ua !== ub) return ua - ub;            // 미완료 먼저, 업로드 완료한 기록은 아래로
+      const dd = String(b.date || '').localeCompare(String(a.date || ''));
+      if (dd !== 0) return dd;
       return (Number(b.ts) || 0) - (Number(a.ts) || 0);
     });
 
     if (!items.length) {
-      list.appendChild(el('div', 'empty-state', '아직 기록된 SNS 작업이 없어요.\n아래 “새 SNS 기록 추가”에서 첫 기록을 남겨 보세요.'));
+      list.appendChild(el('div', 'empty-state', state.sns.length
+        ? '이 채널에 해당하는 기록이 아직 없어요. 위의 “전체”를 누르면 모두 볼 수 있어요.'
+        : '아직 기록된 블로그·인스타 작업이 없어요. 아래 “새 기록 추가”에서 첫 기록을 남겨 보세요.'));
       return;
     }
 
-    items.forEach(function (rec) {
-      const card = el('article', 'record-card');
-
-      const d = parseDateStr(rec.date);
-      const dateBox = el('div', 'record-date');
-      if (d) {
-        dateBox.appendChild(el('span', 'rd-day', pad2(d.getMonth() + 1) + '.' + pad2(d.getDate()) + ' (' + WEEKDAYS[d.getDay()] + ')'));
-        dateBox.appendChild(el('span', 'rd-week', d.getFullYear() + '년'));
-      } else {
-        dateBox.appendChild(el('span', 'rd-day', String(rec.date || '-')));
-      }
-      dateBox.title = fmtRecordDate(rec.date);
-
-      const main = el('div', 'record-main');
-      const tags = el('div', 'record-tags');
-      tags.appendChild(el('span', channelClass(rec.channel), rec.channel || '기타'));
-      tags.appendChild(el('span', 'badge ' + snsStatusClass(rec.status), rec.status || '제작 예정'));
-
-      main.appendChild(tags);
-      main.appendChild(el('h4', 'record-title', rec.title || '(제목 없음)'));
-      if (rec.note) main.appendChild(el('p', 'record-note', rec.note));
-
-      card.appendChild(dateBox);
-      card.appendChild(main);
-      list.appendChild(card);
-    });
+    items.forEach(function (rec) { list.appendChild(buildSnsCard(rec)); });
   }
 
   function campaignTitle(r) {
@@ -1578,18 +1761,22 @@
           '※ ts(밀리초)를 꼭 넣어 주세요. 근무 상태가 ts를 기준(매일 아침 6시 이후 보고 여부)으로 자동 판정돼요.'
       },
       {
-        id: 'sns', title: '② 오피스방 SNS 기록 추가 — POST',
+        id: 'sns', title: '② 오피스방 기록(블로그·인스타) 추가 — POST',
         text: 'POST ' + base + '/office/sns.json\n' +
           'Content-Type: application/json\n\n' +
           '{\n' +
           '  "date": "2026-12-18",\n' +
-          '  "channel": "블로그",\n' +
+          '  "channel": "blog",\n' +
+          '  "channelDetail": "네이버 블로그",\n' +
           '  "title": "제목을 여기에",\n' +
           '  "status": "제작 예정",\n' +
           '  "note": "메모",\n' +
           '  "ts": ' + Date.now() + '\n' +
           '}\n\n' +
-          '※ status: 제작 예정 | 제작 중 | QA 진행 | 발행 완료 | 업로드 완료'
+          '※ channel: blog(블로그) | insta(인스타) — 채널명이 없어도 제목·메모에 ‘릴스·인스타·@ssososose’가 있으면 insta로 판별해요.\n' +
+          '※ channelDetail: 세부 채널(네이버 블로그 · 인스타 릴스 · 인스타 카드뉴스 …) — 없어도 돼요.\n' +
+          '※ status: 제작 예정 | 제작 중 | QA 진행 | 발행 완료 | 업로드 완료\n' +
+          '※ ‘업로드 완료’ 표시는 대표님이 화면에서 누르는 버튼이에요 → PATCH ' + base + '/office/sns/{id}.json {"uploaded": true, "uploadedAt": <밀리초>}'
       },
       {
         id: 'campaign-wish', title: '③ 위시 삭제 보고 — POST',
@@ -1841,8 +2028,25 @@
     if ($('campKind') && $('campKind').value !== k) $('campKind').value = k;
   }
 
+  function fillSnsChannel() {
+    const sel = $('snsChannel');
+    if (!sel || sel.options.length) return;
+    sel.textContent = '';
+    SNS_CHANNEL_GROUPS.forEach(function (g) {
+      const group = document.createElement('optgroup');
+      group.label = g.emoji + ' ' + g.label;
+      g.details.forEach(function (label) {
+        const opt = document.createElement('option');
+        opt.value = label;
+        opt.textContent = label;
+        group.appendChild(opt);
+      });
+      sel.appendChild(group);
+    });
+  }
+
   function setupForms() {
-    fillSelect('snsChannel', SNS_CHANNELS);
+    fillSnsChannel();
     fillSelect('snsStatus', SNS_STATUS);
     fillOwnerSelect();
     switchCampKindUI('wish');
@@ -1889,9 +2093,11 @@
       const date = $('snsDate').value;
       const title = $('snsTitle').value.trim();
       if (!date || !title) { showToast('날짜와 제목을 입력해 주세요'); return; }
+      const channelLabel = $('snsChannel').value;
       addSns({
         date: date,
-        channel: $('snsChannel').value,
+        channel: snsGroupOf({ channel: channelLabel }),
+        channelDetail: channelLabel,
         title: title,
         status: $('snsStatus').value,
         note: $('snsNote').value.trim()
