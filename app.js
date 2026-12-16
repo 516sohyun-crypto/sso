@@ -511,6 +511,7 @@
     renderCampaigns();
     renderSpeakerChips();
     updateModeUI();
+    switchTab(state.activeTab);
   }
 
   function workingCount() {
