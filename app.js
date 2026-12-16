@@ -1,0 +1,1307 @@
+/* ============================================================
+   쏘님 비서실 · SSONIM AI OFFICE — app.js
+   - 실시간 연동 모드: firebase-config.js(databaseURL) 설정 시 Firebase RTDB
+   - 미리보기 모드: 설정이 비어 있으면 localStorage로 동일하게 동작
+   ============================================================ */
+(function () {
+  'use strict';
+
+  /* ---------------------------------------------------------
+     1. 상수 · 기본 데이터
+     --------------------------------------------------------- */
+  const AGENTS = [
+    { id: 'pickle', name: '피클', img: 'assets/characters/pickle.png', tone: 'mint',
+      role: '팀장 · 카톡1 위시 삭제 · 개인 비서' },
+    { id: 'ruby', name: '루비', img: 'assets/characters/ruby.png', tone: 'coral',
+      role: 'SNS 제작 담당 · 카톡2 위시 삭제' },
+    { id: 'sapphire', name: '사파이어', img: 'assets/characters/sapphire.png', tone: 'lavender',
+      role: 'SNS 제작 담당' },
+    { id: 'muse1', name: '뮤즈1', img: 'assets/characters/muse1.png', tone: 'peach',
+      role: '카톡1 체험단 신청 · 리뷰 플레이스 신청' },
+    { id: 'muse2', name: '뮤즈2', img: 'assets/characters/muse2.png', tone: 'sky',
+      role: '카톡2 체험단 신청 · 블로그 관리' }
+  ];
+  const AGENT_MAP = {};
+  AGENTS.forEach(function (a) { AGENT_MAP[a.id] = a; });
+
+  const OWNER = { id: 'owner', name: '대표(쏘님)', role: '대표 · 쏘님', tone: 'owner' };
+  const SPEAKERS = [OWNER].concat(AGENTS);
+
+  const AGENT_STATUS = {
+    working: { label: '일하는 중', next: 'break' },
+    break: { label: '휴식 중', next: 'done' },
+    done: { label: '오늘 마무리', next: 'working' }
+  };
+
+  const SNS_CHANNELS = ['블로그', '네이버 블로그', '인스타 릴스', '인스타 카드뉴스', '유튜브 쇼츠', '기타'];
+  const SNS_STATUS = ['제작 예정', '제작 중', 'QA 진행', '발행 완료', '업로드 완료'];
+
+  const CAMP_OWNERS = ['피클', '루비', '뮤즈1', '뮤즈2'];
+  const CAMP_TYPES = ['카톡1 체험단', '카톡2 체험단', '리뷰 플레이스', '위시 삭제', '블로그'];
+  const CAMP_STATUS = ['신청 완료', '선정', '리뷰 작성 중', '위시 삭제 완료'];
+  const CAMP_FILTERS = ['전체'].concat(CAMP_OWNERS);
+
+  const QUICK_PHRASES = ['오늘 할 일 완료!', '체험단 신청 완료 🎁', '인수인계 확인 ✨'];
+
+  const LS_KEY = 'ssonim-office-preview-v1';
+  const LS_CFG_KEY = 'ssonim-firebase-config';
+  const FB_APP_NAME = 'ssonim';
+
+  const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+  /* ---------------------------------------------------------
+     2. 상태
+     --------------------------------------------------------- */
+  const state = {
+    mode: 'preview',          // 'preview' | 'live'
+    databaseURL: '',
+    messages: [],
+    sns: [],
+    campaigns: [],
+    agents: { pickle: 'working', ruby: 'working', sapphire: 'working', muse1: 'working', muse2: 'working' },
+    activeTab: 'chat',
+    campaignFilter: '전체',
+    speaker: 'owner'
+  };
+
+  let db = null;
+  let toastTimer = null;
+  let liveSeedTried = { sns: false, campaigns: false };
+  let apiTexts = {};
+
+  /* ---------------------------------------------------------
+     3. 유틸
+     --------------------------------------------------------- */
+  function $(id) { return document.getElementById(id); }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function uid(prefix) {
+    return (prefix || 'id') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function pad2(n) { return String(n).padStart(2, '0'); }
+
+  function toLocalDateStr(d) {
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function parseDateStr(str) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str || ''));
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function normalizeTs(v) {
+    let n = Number(v);
+    if (!isFinite(n) || n <= 0) return Date.now();
+    if (n < 1e12) n = n * 1000; // 초 단위로 들어온 경우 보정
+    return n;
+  }
+
+  function fmtTime(ts) {
+    const d = new Date(ts);
+    let h = d.getHours();
+    const mm = pad2(d.getMinutes());
+    const ap = h < 12 ? '오전' : '오후';
+    h = h % 12;
+    if (h === 0) h = 12;
+    return ap + ' ' + h + ':' + mm;
+  }
+
+  function dayKeyOf(ts) {
+    const d = new Date(ts);
+    return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate();
+  }
+
+  function fmtDayDivider(ts) {
+    const d = new Date(ts);
+    const now = new Date();
+    const base = (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+    if (toLocalDateStr(d) === toLocalDateStr(now)) return '오늘 · ' + base;
+    const y = d.getFullYear() !== now.getFullYear() ? d.getFullYear() + '년 ' : '';
+    return y + base + ' (' + WEEKDAYS[d.getDay()] + ')';
+  }
+
+  function fmtRecordDate(dateStr) {
+    const d = parseDateStr(dateStr);
+    if (!d) return String(dateStr || '');
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '(' + WEEKDAYS[d.getDay()] + ')';
+  }
+
+  function snapToArray(val) {
+    if (!val) return [];
+    if (Array.isArray(val)) return val.filter(function (x) { return x && typeof x === 'object'; });
+    if (typeof val !== 'object') return [];
+    return Object.keys(val).map(function (k) {
+      const item = val[k];
+      if (item && typeof item === 'object') return Object.assign({ id: k }, item);
+      return { id: k, value: item };
+    });
+  }
+
+  function showToast(msg) {
+    const t = $('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 2400);
+  }
+
+  /* ---------------------------------------------------------
+     4. 시드 데이터 (미리보기 / 빈 실시간 DB 최초 1회)
+     --------------------------------------------------------- */
+  function seedSns() {
+    return [
+      {
+        id: 'seed-sns-1', seedId: '20261217-blog',
+        date: '2026-12-17', channel: '블로그',
+        title: '2027년 연말정산 달라진 점 | 초등 학원비·카드공제·보육수당',
+        status: '제작 예정', note: '주제 확정 · 제작 예정', ts: 1765860000000
+      },
+      {
+        id: 'seed-sns-2', seedId: '20261216-reels',
+        date: '2026-12-16', channel: '인스타 릴스',
+        title: '이번 주말 눈썰매장, 절반은 안 열어요',
+        status: '업로드 완료', note: 'v2 QA 통과 · @ssososose 업로드 완료', ts: 1765856400000
+      },
+      {
+        id: 'seed-sns-3', seedId: '20261215-naver',
+        date: '2026-12-15', channel: '네이버 블로그',
+        title: '서울광장 스케이트장 개장 | 1,000원 예약 꿀팁',
+        status: '발행 완료', note: '발행 완료', ts: 1765852800000
+      }
+    ];
+  }
+
+  function seedCampaigns() {
+    const today = toLocalDateStr(new Date());
+    return [
+      {
+        id: 'seed-camp-1', seedId: 'pickle-kakao1',
+        owner: '피클', type: '카톡1 체험단',
+        title: '동네 베이커리 카톡1 체험단 신청 (예시)',
+        status: '신청 완료', date: today, note: '피클이 카톡1 체험단을 신청하면 이곳에 기록돼요.',
+        example: true, ts: 1765860001000
+      },
+      {
+        id: 'seed-camp-2', seedId: 'ruby-wish',
+        owner: '루비', type: '위시 삭제',
+        title: '카톡2 위시리스트 정리 · 삭제 (예시)',
+        status: '위시 삭제 완료', date: today, note: '루비가 카톡2 위시를 삭제하면 이곳에 기록돼요.',
+        example: true, ts: 1765860002000
+      },
+      {
+        id: 'seed-camp-3', seedId: 'muse1-reviewplace',
+        owner: '뮤즈1', type: '리뷰 플레이스',
+        title: '리뷰 플레이스 체험단 신청 (예시)',
+        status: '선정', date: today, note: '뮤즈1이 리뷰 플레이스에 신청·선정되면 이곳에 기록돼요.',
+        example: true, ts: 1765860003000
+      },
+      {
+        id: 'seed-camp-4', seedId: 'muse2-kakao2',
+        owner: '뮤즈2', type: '카톡2 체험단',
+        title: '카톡2 체험단 신청 · 리뷰 작성 (예시)',
+        status: '리뷰 작성 중', date: today, note: '뮤즈2가 카톡2 체험단에 신청·작성하면 이곳에 기록돼요.',
+        example: true, ts: 1765860004000
+      }
+    ];
+  }
+
+  function seedMessages() {
+    const t = function (h, m) { return new Date(2026, 11, 16, h, m, 0).getTime(); };
+    return [
+      { id: 'seed-msg-1', speaker: 'ruby', name: '루비', role: AGENT_MAP.ruby.role,
+        text: '인스타 릴스 「이번 주말 눈썰매장, 절반은 안 열어요」 v2 QA 통과했어요! @ssososose 업로드까지 완료 ✅', ts: t(14, 20) },
+      { id: 'seed-msg-2', speaker: 'sapphire', name: '사파이어', role: AGENT_MAP.sapphire.role,
+        text: '네이버 블로그 「서울광장 스케이트장 개장 | 1,000원 예약 꿀팁」 발행본 최종 확인했어요 🛼', ts: t(14, 22) },
+      { id: 'seed-msg-3', speaker: 'pickle', name: '피클', role: AGENT_MAP.pickle.role,
+        text: '내일(12/17 목) 블로그 주제 확정! 「2027년 연말정산 달라진 점 | 초등 학원비·카드공제·보육수당」 제작 들어갑니다 📝', ts: t(14, 25) },
+      { id: 'seed-msg-4', speaker: 'muse1', name: '뮤즈1', role: AGENT_MAP.muse1.role,
+        text: '카톡1 체험단 신청 건 확인했어요. 선정되면 바로 공유할게요 🎁', ts: t(14, 31) },
+      { id: 'seed-msg-5', speaker: 'muse2', name: '뮤즈2', role: AGENT_MAP.muse2.role,
+        text: '카톡2 체험단 리뷰 작성 중이에요. 블로그 관리도 이어서 할게요 💙', ts: t(14, 33) },
+      { id: 'seed-msg-6', speaker: 'owner', name: OWNER.name, role: OWNER.role,
+        text: '다들 오늘도 고생 많았어요! 내일 연말정산 블로그 기대할게요 ✨', ts: t(14, 40) }
+    ];
+  }
+
+  function seedAgents() {
+    return { pickle: 'working', ruby: 'working', sapphire: 'working', muse1: 'working', muse2: 'working' };
+  }
+
+  /* ---------------------------------------------------------
+     5. 미리보기 모드 (localStorage)
+     --------------------------------------------------------- */
+  function previewSave() {
+    if (state.mode !== 'preview') return;
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({
+        messages: state.messages,
+        sns: state.sns,
+        campaigns: state.campaigns,
+        agents: state.agents
+      }));
+    } catch (e) { /* 저장 공간을 못 쓰는 환경이면 메모리 상태만 유지 */ }
+  }
+
+  function loadPreviewState() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { saved = null; }
+
+    if (saved && typeof saved === 'object') {
+      state.messages = Array.isArray(saved.messages) ? saved.messages : seedMessages();
+      state.sns = Array.isArray(saved.sns) ? saved.sns : seedSns();
+      state.campaigns = Array.isArray(saved.campaigns) ? saved.campaigns : seedCampaigns();
+      const base = seedAgents();
+      if (saved.agents && typeof saved.agents === 'object') {
+        AGENTS.forEach(function (a) {
+          const v = saved.agents[a.id];
+          if (AGENT_STATUS[v]) base[a.id] = v;
+        });
+      }
+      state.agents = base;
+    } else {
+      state.messages = seedMessages();
+      state.sns = seedSns();
+      state.campaigns = seedCampaigns();
+      state.agents = seedAgents();
+      previewSave();
+    }
+  }
+
+  async function enterPreviewMode() {
+    if (db) {
+      try { await firebase.app(FB_APP_NAME).delete(); } catch (e) { /* 이미 삭제됨 */ }
+      db = null;
+    }
+    state.mode = 'preview';
+    state.databaseURL = '';
+    loadPreviewState();
+    renderAll();
+    updateModeUI();
+  }
+
+  /* ---------------------------------------------------------
+     6. 실시간 연동 모드 (Firebase Realtime Database)
+     --------------------------------------------------------- */
+  function isValidConfig(cfg) {
+    return !!(cfg && typeof cfg === 'object' && typeof cfg.databaseURL === 'string' && /^https?:\/\//i.test(cfg.databaseURL.trim()));
+  }
+
+  function registerConfiguredFirebase() {
+    const fromFile = window.SSONIM_FIREBASE_CONFIG;
+    if (isValidConfig(fromFile)) return normalizeCfg(fromFile);
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_CFG_KEY) || 'null');
+      if (isValidConfig(saved)) return normalizeCfg(saved);
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+
+  function normalizeCfg(cfg) {
+    const out = Object.assign({}, cfg);
+    out.databaseURL = String(out.databaseURL || '').trim().replace(/\/+$/, '');
+    return out;
+  }
+
+  function normalizeMessage(m) {
+    const ts = normalizeTs(m.ts);
+    const text = String(m.text !== undefined ? m.text : (m.message || '')).trim();
+    return {
+      id: m.id || uid('m'),
+      speaker: m.speaker || '',
+      name: m.name || '',
+      role: m.role || '',
+      text: text,
+      ts: ts
+    };
+  }
+
+  function bindLiveListeners() {
+    liveSeedTried = { sns: false, campaigns: false };
+
+    db.ref('office/messages').on('value', function (snap) {
+      state.messages = snapToArray(snap.val()).map(normalizeMessage).filter(function (m) { return m.text; });
+      renderMessages();
+      renderStats();
+      renderTabsCounts();
+    });
+
+    db.ref('office/sns').on('value', function (snap) {
+      const val = snap.val();
+      if (!val) {
+        state.sns = [];
+        renderSns(); renderStats(); renderTabsCounts();
+        if (!liveSeedTried.sns) {
+          liveSeedTried.sns = true;
+          const obj = {};
+          seedSns().forEach(function (r) {
+            obj['seed-' + r.seedId] = { date: r.date, channel: r.channel, title: r.title, status: r.status, note: r.note, ts: r.ts };
+          });
+          db.ref('office/sns').set(obj).catch(function (err) { console.warn('SNS 시드 실패', err); });
+        }
+        return;
+      }
+      state.sns = snapToArray(val).map(function (r) {
+        return Object.assign({}, r, { ts: normalizeTs(r.ts) });
+      });
+      renderSns(); renderStats(); renderTabsCounts();
+    });
+
+    db.ref('office/campaigns').on('value', function (snap) {
+      const val = snap.val();
+      if (!val) {
+        state.campaigns = [];
+        renderCampaigns(); renderStats(); renderTabsCounts();
+        if (!liveSeedTried.campaigns) {
+          liveSeedTried.campaigns = true;
+          const obj = {};
+          seedCampaigns().forEach(function (r) {
+            obj['seed-' + r.seedId] = {
+              owner: r.owner, type: r.type, title: r.title, status: r.status,
+              date: r.date, note: r.note, example: true, ts: r.ts
+            };
+          });
+          db.ref('office/campaigns').set(obj).catch(function (err) { console.warn('체험단 시드 실패', err); });
+        }
+        return;
+      }
+      state.campaigns = snapToArray(val).map(function (r) {
+        return Object.assign({}, r, { ts: normalizeTs(r.ts), example: !!r.example });
+      });
+      renderCampaigns(); renderStats(); renderTabsCounts();
+    });
+
+    db.ref('office/agents').on('value', function (snap) {
+      const val = snap.val() || {};
+      const next = seedAgents();
+      AGENTS.forEach(function (a) {
+        const raw = val[a.id];
+        const s = (raw && typeof raw === 'object') ? raw.status : raw;
+        if (AGENT_STATUS[s]) next[a.id] = s;
+      });
+      state.agents = next;
+      renderAgents();
+      renderStats();
+    });
+  }
+
+  async function startLive(cfg) {
+    if (!window.firebase || typeof firebase.initializeApp !== 'function') {
+      throw new Error('Firebase SDK를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 새로고침해 주세요.');
+    }
+    if (!isValidConfig(cfg)) throw new Error('databaseURL이 있는 Firebase 웹 설정이 필요해요.');
+
+    if (firebase.apps.some(function (a) { return a.name === FB_APP_NAME; })) {
+      try { await firebase.app(FB_APP_NAME).delete(); } catch (e) { /* ignore */ }
+    }
+
+    const app = firebase.initializeApp(cfg, FB_APP_NAME);
+    const database = firebase.database(app);
+
+    // 읽기 권한·주소 확인 (한 번 읽어서 성공해야 실시간 모드로 전환)
+    try {
+      await database.ref('office/meta').once('value');
+    } catch (err) {
+      try { await app.delete(); } catch (e2) { /* ignore */ }
+      throw err;
+    }
+
+    db = database;
+    state.mode = 'live';
+    state.databaseURL = cfg.databaseURL;
+    state.agents = seedAgents();
+    state.messages = [];
+    state.sns = [];
+    state.campaigns = [];
+    bindLiveListeners();
+    renderAll();
+    updateModeUI();
+    return true;
+  }
+
+  /* ---------------------------------------------------------
+     7. 데이터 쓰기
+     --------------------------------------------------------- */
+  function addMessage(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    const sp = state.speaker === 'owner' ? OWNER : (AGENT_MAP[state.speaker] || OWNER);
+    const payload = { speaker: sp.id, name: sp.name, role: sp.role, text: clean, ts: Date.now() };
+
+    if (state.mode === 'live' && db) {
+      db.ref('office/messages').push(payload).catch(function (err) {
+        showToast('메시지를 저장하지 못했어요: ' + friendlyError(err));
+      });
+    } else {
+      state.messages.push(Object.assign({ id: uid('m') }, payload));
+      previewSave();
+      renderMessages();
+      renderStats();
+      renderTabsCounts();
+    }
+    return true;
+  }
+
+  function addSns(rec) {
+    const payload = Object.assign({}, rec, { ts: Date.now() });
+    if (state.mode === 'live' && db) {
+      db.ref('office/sns').push(payload).catch(function (err) {
+        showToast('SNS 기록을 저장하지 못했어요: ' + friendlyError(err));
+      });
+    } else {
+      state.sns.push(Object.assign({ id: uid('sns') }, payload));
+      previewSave();
+      renderSns();
+      renderStats();
+      renderTabsCounts();
+    }
+    showToast('SNS 기록을 추가했어요 ✨');
+  }
+
+  function addCampaign(rec) {
+    const payload = Object.assign({}, rec, { example: false, ts: Date.now() });
+    if (state.mode === 'live' && db) {
+      db.ref('office/campaigns').push(payload).catch(function (err) {
+        showToast('체험단 기록을 저장하지 못했어요: ' + friendlyError(err));
+      });
+    } else {
+      state.campaigns.push(Object.assign({ id: uid('camp') }, payload));
+      previewSave();
+      renderCampaigns();
+      renderStats();
+      renderTabsCounts();
+    }
+    showToast('체험단 결과를 기록했어요 🎁');
+  }
+
+  function setAgentStatus(agentId, next) {
+    if (!AGENT_STATUS[next]) return;
+    if (state.mode === 'live' && db) {
+      db.ref('office/agents/' + agentId + '/status').set(next).catch(function (err) {
+        showToast('상태를 저장하지 못했어요: ' + friendlyError(err));
+      });
+    } else {
+      state.agents[agentId] = next;
+      previewSave();
+      renderAgents();
+      renderStats();
+      updateModeUI();
+    }
+  }
+
+  /* ---------------------------------------------------------
+     8. 렌더링
+     --------------------------------------------------------- */
+  function renderAll() {
+    renderHeader();
+    renderAgents();
+    renderStats();
+    renderTabsCounts();
+    renderMessages();
+    renderSns();
+    renderCampaigns();
+    renderSpeakerChips();
+    updateModeUI();
+  }
+
+  function workingCount() {
+    return AGENTS.filter(function (a) { return (state.agents[a.id] || 'working') === 'working'; }).length;
+  }
+
+  function renderHeader() {
+    $('workBadgeText').textContent = '근무 중 ' + workingCount() + '명 · 대표 쏘님 + AI 비서실';
+    const pill = $('modePill');
+    if (state.mode === 'live') {
+      pill.textContent = '실시간 연결됨';
+      pill.classList.add('live');
+    } else {
+      pill.textContent = '미리보기 모드';
+      pill.classList.remove('live');
+    }
+    const btn = $('firebaseBtn');
+    btn.classList.toggle('connected', state.mode === 'live');
+  }
+
+  function renderStats() {
+    $('statWorking').textContent = workingCount() + '/5';
+    $('statSns').textContent = String(state.sns.length);
+    const active = state.campaigns.filter(function (c) { return c.status !== '위시 삭제 완료'; }).length;
+    $('statCampaign').textContent = String(active);
+    $('statMessages').textContent = String(state.messages.length);
+  }
+
+  function renderTabsCounts() {
+    $('tabCountSns').textContent = String(state.sns.length);
+    $('tabCountCamp').textContent = String(state.campaigns.length);
+  }
+
+  function renderAgents() {
+    const wrap = $('agentCards');
+    wrap.textContent = '';
+    AGENTS.forEach(function (agent) {
+      const statusKey = AGENT_STATUS[state.agents[agent.id]] ? state.agents[agent.id] : 'working';
+      const st = AGENT_STATUS[statusKey];
+
+      const card = el('div', 'agent-card tone-' + agent.tone);
+
+      const avWrap = el('div', 'agent-avatar-wrap');
+      const img = el('img', 'agent-avatar');
+      img.src = agent.img;
+      img.alt = agent.name + ' 캐릭터';
+      img.width = 78; img.height = 78;
+      img.loading = 'lazy';
+      avWrap.appendChild(img);
+
+      card.appendChild(avWrap);
+      card.appendChild(el('div', 'agent-name', agent.name));
+      card.appendChild(el('div', 'agent-role', agent.role));
+
+      const btn = el('button', 'status-badge status-' + statusKey);
+      btn.type = 'button';
+      btn.title = '눌러서 근무 상태 바꾸기';
+      btn.setAttribute('aria-label', agent.name + ' 근무 상태: ' + st.label + ' · 눌러서 변경');
+      btn.appendChild(el('span', 'dot'));
+      btn.appendChild(document.createTextNode(st.label));
+      btn.addEventListener('click', function () { setAgentStatus(agent.id, st.next); });
+      card.appendChild(btn);
+
+      wrap.appendChild(card);
+    });
+  }
+
+  function resolveSpeaker(m) {
+    if (m.speaker === 'owner') return OWNER;
+    if (m.speaker && AGENT_MAP[m.speaker]) return AGENT_MAP[m.speaker];
+    const name = String(m.name || '').trim();
+    if (name) {
+      for (let i = 0; i < AGENTS.length; i++) {
+        if (AGENTS[i].name === name || AGENTS[i].id === name.toLowerCase()) return AGENTS[i];
+      }
+      if (/대표|쏘님|owner/i.test(name)) return OWNER;
+    }
+    return null;
+  }
+
+  function buildDateDivider(ts) {
+    const div = el('div', 'date-divider', fmtDayDivider(ts));
+    return div;
+  }
+
+  function buildMessageEl(m, ts) {
+    const sp = resolveSpeaker(m);
+    const isOwner = sp === OWNER;
+    const name = (sp && sp.name) || String(m.name || '외부 AI');
+    const role = String(m.role || (sp && sp.role) || '');
+
+    const row = el('div', 'msg' + (isOwner ? ' owner' : ''));
+
+    const av = el('div', 'msg-avatar');
+    if (sp && sp.img) {
+      const img = el('img');
+      img.src = sp.img;
+      img.alt = sp.name;
+      img.loading = 'lazy';
+      av.appendChild(img);
+    } else if (isOwner) {
+      av.classList.add('owner-avatar');
+      av.textContent = '쏘';
+    } else {
+      av.classList.add('generic-avatar');
+      av.textContent = name.slice(0, 1);
+    }
+
+    const body = el('div', 'msg-body');
+    const meta = el('div', 'msg-meta');
+    meta.appendChild(el('span', 'msg-name', name));
+    if (role) meta.appendChild(el('span', 'msg-role', role));
+
+    const bubble = el('div', 'msg-bubble', m.text);
+    const time = el('div', 'msg-time', fmtTime(ts));
+
+    body.appendChild(meta);
+    body.appendChild(bubble);
+    body.appendChild(time);
+    row.appendChild(av);
+    row.appendChild(body);
+    return row;
+  }
+
+  function renderMessages() {
+    const list = $('chatMessages');
+    if (!list) return;
+    list.textContent = '';
+
+    const msgs = state.messages.slice().sort(function (a, b) {
+      return (Number(a.ts) || 0) - (Number(b.ts) || 0);
+    });
+
+    if (!msgs.length) {
+      const empty = el('div', 'chat-empty');
+      empty.appendChild(el('strong', '', '아직 단체채팅방이 조용하네요 🤫'));
+      empty.appendChild(document.createTextNode('아래에서 화자를 고르고 첫 메시지를 남겨 보세요.'));
+      list.appendChild(empty);
+      return;
+    }
+
+    let lastDay = null;
+    msgs.forEach(function (m) {
+      const ts = normalizeTs(m.ts);
+      const key = dayKeyOf(ts);
+      if (key !== lastDay) {
+        list.appendChild(buildDateDivider(ts));
+        lastDay = key;
+      }
+      list.appendChild(buildMessageEl(m, ts));
+    });
+
+    if (state.activeTab === 'chat') {
+      requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
+    }
+  }
+
+  function snsStatusClass(status) {
+    const s = String(status || '');
+    if (s.indexOf('발행') !== -1 || s.indexOf('업로드') !== -1) return 'badge-done';
+    if (s.indexOf('QA') !== -1 || s.indexOf('제작 중') !== -1) return 'badge-progress';
+    return 'badge-planned';
+  }
+
+  function channelClass(channel) {
+    const c = String(channel || '');
+    if (c.indexOf('인스타') !== -1) return 'tag-channel ch-instagram';
+    if (c.indexOf('네이버') !== -1) return 'tag-channel ch-naver';
+    if (c.indexOf('블로그') !== -1) return 'tag-channel ch-blog';
+    return 'tag-channel';
+  }
+
+  function renderSns() {
+    const list = $('snsList');
+    if (!list) return;
+    list.textContent = '';
+    $('snsCountChip').textContent = '총 ' + state.sns.length + '건';
+
+    const items = state.sns.slice().sort(function (a, b) {
+      const d = String(b.date || '').localeCompare(String(a.date || ''));
+      if (d !== 0) return d;
+      return (Number(b.ts) || 0) - (Number(a.ts) || 0);
+    });
+
+    if (!items.length) {
+      list.appendChild(el('div', 'empty-state', '아직 기록된 SNS 작업이 없어요.\n아래 “새 SNS 기록 추가”에서 첫 기록을 남겨 보세요.'));
+      return;
+    }
+
+    items.forEach(function (rec) {
+      const card = el('article', 'record-card');
+
+      const d = parseDateStr(rec.date);
+      const dateBox = el('div', 'record-date');
+      if (d) {
+        dateBox.appendChild(el('span', 'rd-day', pad2(d.getMonth() + 1) + '.' + pad2(d.getDate()) + ' (' + WEEKDAYS[d.getDay()] + ')'));
+        dateBox.appendChild(el('span', 'rd-week', d.getFullYear() + '년'));
+      } else {
+        dateBox.appendChild(el('span', 'rd-day', String(rec.date || '-')));
+      }
+      dateBox.title = fmtRecordDate(rec.date);
+
+      const main = el('div', 'record-main');
+      const tags = el('div', 'record-tags');
+      tags.appendChild(el('span', channelClass(rec.channel), rec.channel || '기타'));
+      tags.appendChild(el('span', 'badge ' + snsStatusClass(rec.status), rec.status || '제작 예정'));
+
+      main.appendChild(tags);
+      main.appendChild(el('h4', 'record-title', rec.title || '(제목 없음)'));
+      if (rec.note) main.appendChild(el('p', 'record-note', rec.note));
+
+      card.appendChild(dateBox);
+      card.appendChild(main);
+      list.appendChild(card);
+    });
+  }
+
+  function campStatusClass(status) {
+    const s = String(status || '');
+    if (s === '선정') return 'badge-selected';
+    if (s === '리뷰 작성 중') return 'badge-reviewing';
+    if (s === '위시 삭제 완료') return 'badge-wish';
+    return 'badge-applied';
+  }
+
+  function renderCampaignFilters() {
+    const wrap = $('campaignFilters');
+    if (!wrap) return;
+    wrap.textContent = '';
+    CAMP_FILTERS.forEach(function (name) {
+      const count = name === '전체'
+        ? state.campaigns.length
+        : state.campaigns.filter(function (c) { return c.owner === name; }).length;
+      const btn = el('button', 'chip' + (state.campaignFilter === name ? ' active' : ''), name + ' ' + count);
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', state.campaignFilter === name ? 'true' : 'false');
+      btn.addEventListener('click', function () {
+        state.campaignFilter = name;
+        renderCampaignFilters();
+        renderCampaigns();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  function renderCampaigns() {
+    renderCampaignFilters();
+    const list = $('campaignList');
+    if (!list) return;
+    list.textContent = '';
+    $('campCountChip').textContent = '총 ' + state.campaigns.length + '건';
+
+    const items = state.campaigns.filter(function (c) {
+      return state.campaignFilter === '전체' || c.owner === state.campaignFilter;
+    }).sort(function (a, b) {
+      const d = String(b.date || '').localeCompare(String(a.date || ''));
+      if (d !== 0) return d;
+      return (Number(b.ts) || 0) - (Number(a.ts) || 0);
+    });
+
+    if (!items.length) {
+      list.appendChild(el('div', 'empty-state',
+        state.campaignFilter === '전체'
+          ? '아직 기록된 체험단·위시 삭제 결과가 없어요.\n아래 “새 체험단 · 위시 삭제 결과 추가”에서 첫 기록을 남겨 보세요.'
+          : '‘' + state.campaignFilter + '’ 담당의 기록이 아직 없어요.'));
+      return;
+    }
+
+    items.forEach(function (c) {
+      const owner = AGENTS.find(function (a) { return a.name === c.owner; });
+      const card = el('article', 'campaign-card');
+
+      const av = el('div', 'camp-avatar' + (owner ? ' tone-' + owner.tone : ''));
+      if (owner) {
+        const img = el('img');
+        img.src = owner.img;
+        img.alt = owner.name;
+        img.loading = 'lazy';
+        av.appendChild(img);
+      } else {
+        av.style.background = 'linear-gradient(135deg,#e9dcff,#ffe3f0)';
+        av.style.display = 'grid';
+        av.style.placeItems = 'center';
+        av.style.fontWeight = '800';
+        av.style.color = '#6f52b5';
+        av.textContent = String(c.owner || '?').slice(0, 1);
+      }
+
+      const main = el('div', 'camp-main');
+      const tags = el('div', 'record-tags');
+      tags.appendChild(el('span', 'camp-owner', c.owner || '담당 미정'));
+      if (c.date) tags.appendChild(el('span', 'camp-date', fmtRecordDate(c.date)));
+      tags.appendChild(el('span', 'tag tag-channel', c.type || '체험단'));
+      tags.appendChild(el('span', 'badge ' + campStatusClass(c.status), c.status || '신청 완료'));
+      if (c.example) tags.appendChild(el('span', 'badge badge-example', '예시'));
+
+      main.appendChild(tags);
+      main.appendChild(el('h4', 'record-title', c.title || '(제목 없음)'));
+      if (c.note) main.appendChild(el('p', 'record-note', c.note));
+
+      card.appendChild(av);
+      card.appendChild(main);
+      list.appendChild(card);
+    });
+  }
+
+  /* ---------------------------------------------------------
+     9. 화자 칩 · 빠른 문구 · 탭
+     --------------------------------------------------------- */
+  function speakerLabel(id) {
+    if (id === 'owner') return '대표(쏘님)';
+    return AGENT_MAP[id] ? AGENT_MAP[id].name : '대표(쏘님)';
+  }
+
+  function renderSpeakerChips() {
+    const wrap = $('speakerChips');
+    if (!wrap) return;
+    wrap.textContent = '';
+    SPEAKERS.forEach(function (sp) {
+      const isActive = state.speaker === sp.id;
+      const btn = el('button', 'chip speaker-chip' + (isActive ? ' active' : ''), sp.name);
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+      btn.addEventListener('click', function () {
+        state.speaker = sp.id;
+        renderSpeakerChips();
+        const input = $('chatInput');
+        if (input) {
+          input.placeholder = sp.name + ' 이름으로 협업 메모를 남겨 보세요';
+          input.focus();
+        }
+      });
+      wrap.appendChild(btn);
+    });
+    const input = $('chatInput');
+    if (input) input.placeholder = speakerLabel(state.speaker) + ' 이름으로 협업 메모를 남겨 보세요';
+  }
+
+  function renderQuickChips() {
+    const wrap = $('quickChips');
+    if (!wrap) return;
+    wrap.textContent = '';
+    QUICK_PHRASES.forEach(function (phrase) {
+      const btn = el('button', 'chip quick-chip', phrase);
+      btn.type = 'button';
+      btn.addEventListener('click', function () {
+        const input = $('chatInput');
+        if (!input) return;
+        const cur = input.value.trim();
+        input.value = cur ? cur + ' ' + phrase : phrase;
+        autoResize(input);
+        input.focus();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  function autoResize(textarea) {
+    textarea.style.height = 'auto';
+    textarea.style.height = Math.min(textarea.scrollHeight, 140) + 'px';
+  }
+
+  function switchTab(tab) {
+    if (['chat', 'office', 'campaign'].indexOf(tab) === -1) tab = 'chat';
+    state.activeTab = tab;
+
+    const panels = { chat: 'panel-chat', office: 'panel-office', campaign: 'panel-campaign' };
+    Object.keys(panels).forEach(function (key) {
+      const panel = $(panels[key]);
+      const btn = $('tab-' + key);
+      const on = key === tab;
+      if (panel) panel.hidden = !on;
+      if (btn) {
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      }
+    });
+    const snsForm = $('snsFormPanel');
+    const campForm = $('campaignFormPanel');
+    if (snsForm) snsForm.hidden = tab !== 'office';
+    if (campForm) campForm.hidden = tab !== 'campaign';
+
+    if (tab === 'chat') {
+      const list = $('chatMessages');
+      if (list) requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
+    }
+    try { history.replaceState(null, '', '#' + tab); } catch (e) { /* ignore */ }
+  }
+
+  /* ---------------------------------------------------------
+     10. Firebase 모달
+     --------------------------------------------------------- */
+  function friendlyError(err) {
+    const code = err && (err.code || err.name) ? String(err.code || err.name) : '';
+    const msg = err && err.message ? String(err.message) : String(err || '알 수 없는 오류');
+    if (code.indexOf('permission_denied') !== -1 || msg.indexOf('permission_denied') !== -1) {
+      return '권한이 없어요 (permission_denied). Firebase Realtime Database 규칙에 아래 규칙 예시를 게시했는지 확인해 주세요.';
+    }
+    if (msg.indexOf('Failed to fetch') !== -1 || msg.toLowerCase().indexOf('network') !== -1) {
+      return '네트워크 오류예요. databaseURL과 인터넷 연결을 확인해 주세요.';
+    }
+    if (code) return code + ' — ' + msg;
+    return msg;
+  }
+
+  function parseConfigText(text) {
+    let t = String(text || '').trim();
+    if (!t) throw new Error('Firebase 웹 설정 객체를 붙여넣어 주세요.');
+    const start = t.indexOf('{');
+    const end = t.lastIndexOf('}');
+    if (start === -1 || end === -1 || end <= start) {
+      throw new Error('{ ... } 형태의 Firebase 웹 설정(firebaseConfig)을 찾지 못했어요.');
+    }
+    const body = t.slice(start, end + 1);
+    let obj = null;
+    try {
+      obj = JSON.parse(body);
+    } catch (e) {
+      // 콘솔에서 복사한 JS 객체(따옴표 없는 키, 작은따옴표, 주석, 마지막 쉼표) 보정
+      let fixed = body
+        .replace(/\/\/[^\n\r]*/g, '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/'/g, '"')
+        .replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g, '$1"$2":')
+        .replace(/,\s*}/g, '}');
+      try { obj = JSON.parse(fixed); } catch (e2) {
+        throw new Error('설정 객체를 해석하지 못했어요. Firebase 콘솔의 firebaseConfig 값을 그대로 붙여넣어 주세요.');
+      }
+    }
+    if (!obj || typeof obj !== 'object') throw new Error('설정 객체를 해석하지 못했어요.');
+    if (!obj.databaseURL) {
+      throw new Error('databaseURL이 없어요. Firebase 콘솔 → Realtime Database를 먼저 만들고 databaseURL을 포함해 주세요.');
+    }
+    obj.databaseURL = String(obj.databaseURL).trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(obj.databaseURL)) {
+      throw new Error('databaseURL 형식이 올바르지 않아요. (예: https://my-project-default-rtdb.firebaseio.com)');
+    }
+    return obj;
+  }
+
+  function apiBase() {
+    if (state.mode === 'live' && state.databaseURL) return state.databaseURL;
+    return '<DATABASE_URL>';
+  }
+
+  function buildApiBlocks() {
+    const base = apiBase();
+    const blocks = [
+      {
+        id: 'messages', title: '① 단체채팅방에 메시지 보내기 — POST',
+        text: 'POST ' + base + '/office/messages.json\n' +
+          'Content-Type: application/json\n\n' +
+          '{\n' +
+          '  "speaker": "pickle",\n' +
+          '  "name": "피클",\n' +
+          '  "role": "팀장 · 카톡1 위시 삭제 · 개인 비서",\n' +
+          '  "text": "오늘 할 일 완료!",\n' +
+          '  "ts": ' + Date.now() + '\n' +
+          '}\n\n' +
+          '※ speaker: pickle | ruby | sapphire | muse1 | muse2 | owner  (name·role은 생략해도 화면에 자동 표시)\n' +
+          '※ ts는 밀리초(선택). 생략하면 서버 수신 시각으로 표시돼요.'
+      },
+      {
+        id: 'sns', title: '② 오피스방 SNS 기록 추가 — POST',
+        text: 'POST ' + base + '/office/sns.json\n' +
+          'Content-Type: application/json\n\n' +
+          '{\n' +
+          '  "date": "2026-12-18",\n' +
+          '  "channel": "블로그",\n' +
+          '  "title": "제목을 여기에",\n' +
+          '  "status": "제작 예정",\n' +
+          '  "note": "메모",\n' +
+          '  "ts": ' + Date.now() + '\n' +
+          '}\n\n' +
+          '※ status: 제작 예정 | 제작 중 | QA 진행 | 발행 완료 | 업로드 완료'
+      },
+      {
+        id: 'campaigns', title: '③ 체험단 · 위시 삭제 결과 추가 — POST',
+        text: 'POST ' + base + '/office/campaigns.json\n' +
+          'Content-Type: application/json\n\n' +
+          '{\n' +
+          '  "owner": "뮤즈1",\n' +
+          '  "type": "카톡1 체험단",\n' +
+          '  "title": "체험단 이름",\n' +
+          '  "status": "신청 완료",\n' +
+          '  "date": "2026-12-18",\n' +
+          '  "note": "",\n' +
+          '  "ts": ' + Date.now() + '\n' +
+          '}\n\n' +
+          '※ owner: 피클 | 루비 | 뮤즈1 | 뮤즈2\n' +
+          '※ type: 카톡1 체험단 | 카톡2 체험단 | 리뷰 플레이스 | 위시 삭제 | 블로그\n' +
+          '※ status: 신청 완료 | 선정 | 리뷰 작성 중 | 위시 삭제 완료'
+      },
+      {
+        id: 'agents', title: '④ AI 근무 상태 바꾸기 — PUT',
+        text: 'PUT ' + base + '/office/agents/muse1/status.json\n' +
+          'Content-Type: application/json\n\n' +
+          '"working"\n\n' +
+          '※ working(일하는 중) | break(휴식 중) | done(오늘 마무리)\n' +
+          '※ {databaseURL}/office/agents.json 로도 한 번에 바꿀 수 있어요.'
+      },
+      {
+        id: 'read', title: '⑤ 전체 읽기 — GET',
+        text: 'GET ' + base + '/office/messages.json\n' +
+          'GET ' + base + '/office/sns.json\n' +
+          'GET ' + base + '/office/campaigns.json\n' +
+          'GET ' + base + '/office/agents.json\n' +
+          'GET ' + base + '/office.json'
+      }
+    ];
+
+    apiTexts = {};
+    const wrap = $('apiBlocks');
+    wrap.textContent = '';
+    blocks.forEach(function (b) {
+      apiTexts[b.id] = b.text;
+      const block = el('div', 'code-block');
+      const head = el('div', 'code-head');
+      head.appendChild(el('span', '', b.title));
+      const btn = el('button', 'copy-btn', '복사');
+      btn.type = 'button';
+      btn.dataset.copy = b.id;
+      head.appendChild(btn);
+      block.appendChild(head);
+      block.appendChild(el('pre', '', b.text));
+      wrap.appendChild(block);
+    });
+
+    $('codeRules').textContent =
+      '{\n' +
+      '  "rules": {\n' +
+      '    "office": {\n' +
+      '      ".read": true,\n' +
+      '      ".write": true\n' +
+      '    }\n' +
+      '  }\n' +
+      '}';
+    apiTexts.rules = $('codeRules').textContent;
+  }
+
+  function setFbResult(text, kind) {
+    const box = $('fbResult');
+    if (!box) return;
+    box.textContent = text || '';
+    box.className = 'fb-result' + (kind ? ' ' + kind : '');
+  }
+
+  function updateFbModalUI() {
+    const live = state.mode === 'live';
+    const status = $('fbStatus');
+    status.classList.toggle('live', live);
+    $('fbStatusTitle').textContent = live
+      ? '실시간 연결됨 · Firebase Realtime Database'
+      : '미연결 · 미리보기 모드';
+    $('fbStatusDesc').textContent = live
+      ? '연결 주소: ' + state.databaseURL + ' — 모든 기기에서 같은 채팅과 기록을 실시간으로 공유해요.'
+      : '이 브라우저의 localStorage에 저장하며 바로 체험할 수 있어요. 아래에 Firebase 웹 설정을 붙여넣으면 실시간 연동 모드로 전환돼요.';
+  }
+
+  function openFbModal() {
+    updateFbModalUI();
+    buildApiBlocks();
+
+    // 저장된 설정이 있으면 textarea에 채워 두기
+    try {
+      const saved = state.mode === 'live'
+        ? registerConfiguredFirebase()
+        : JSON.parse(localStorage.getItem(LS_CFG_KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        $('fbConfigInput').value = JSON.stringify(saved, null, 2);
+      }
+    } catch (e) { /* ignore */ }
+
+    $('firebaseModal').hidden = false;
+    document.body.style.overflow = 'hidden';
+    try { $('fbClose').focus(); } catch (e) { /* ignore */ }
+  }
+
+  function closeFbModal() {
+    $('firebaseModal').hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  async function onFbConnectClick() {
+    const btn = $('fbConnectBtn');
+    let cfg;
+    try {
+      cfg = parseConfigText($('fbConfigInput').value);
+    } catch (e) {
+      setFbResult('⚠️ ' + e.message, 'err');
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = '연결 테스트 중…';
+    setFbResult('Firebase에 연결을 테스트하고 있어요…', 'info');
+    try {
+      await startLive(cfg);
+      try { localStorage.setItem(LS_CFG_KEY, JSON.stringify(cfg)); } catch (e) { /* ignore */ }
+      setFbResult('✅ 연결 성공! 실시간 연동 모드로 전환했어요. (이 브라우저에 설정이 저장돼요)', 'ok');
+      updateFbModalUI();
+      buildApiBlocks();
+      renderAll();
+      showToast('Firebase 실시간 연결 완료! 🎉');
+    } catch (err) {
+      console.warn('[Firebase 연결 실패]', err);
+      setFbResult('❌ 연결하지 못했어요: ' + friendlyError(err), 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '연결 테스트 후 저장';
+    }
+  }
+
+  async function onFbDisconnectClick() {
+    try { localStorage.removeItem(LS_CFG_KEY); } catch (e) { /* ignore */ }
+    if (db) {
+      try { db.ref('office').off(); } catch (e) { /* ignore */ }
+      db = null;
+    }
+    await enterPreviewMode();
+    updateFbModalUI();
+    buildApiBlocks();
+    setFbResult('미리보기 모드로 돌아왔어요. (이 브라우저 저장소의 데이터를 보여줘요)', 'info');
+    showToast('미리보기 모드로 전환했어요');
+  }
+
+  async function copyText(text, btn) {
+    let ok = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (e) { ok = false; }
+    }
+    if (btn) {
+      const old = btn.textContent;
+      btn.textContent = ok ? '복사됨!' : '복사 실패';
+      setTimeout(function () { btn.textContent = old; }, 1400);
+    }
+  }
+
+  /* ---------------------------------------------------------
+     11. 초기화 · 이벤트
+     --------------------------------------------------------- */
+  function fillSelect(select, options) {
+    const node = $(select);
+    if (!node) return;
+    node.textContent = '';
+    options.forEach(function (v) {
+      const opt = document.createElement('option');
+      opt.value = v;
+      opt.textContent = v;
+      node.appendChild(opt);
+    });
+  }
+
+  function setupForms() {
+    fillSelect('snsChannel', SNS_CHANNELS);
+    fillSelect('snsStatus', SNS_STATUS);
+    fillSelect('campOwner', CAMP_OWNERS);
+    fillSelect('campType', CAMP_TYPES);
+    fillSelect('campStatus', CAMP_STATUS);
+
+    const today = toLocalDateStr(new Date());
+    if ($('snsDate') && !$('snsDate').value) $('snsDate').value = today;
+    if ($('campDate') && !$('campDate').value) $('campDate').value = today;
+  }
+
+  function bindEvents() {
+    // 탭
+    document.querySelectorAll('.tab-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () { switchTab(btn.dataset.tab); });
+    });
+
+    // 채팅 전송
+    const form = $('chatForm');
+    const input = $('chatInput');
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (addMessage(input.value)) {
+        input.value = '';
+        autoResize(input);
+        input.focus();
+      }
+    });
+    input.addEventListener('input', function () { autoResize(input); });
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+        ev.preventDefault();
+        form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
+      }
+    });
+
+    // SNS 기록 폼
+    $('snsForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      const date = $('snsDate').value;
+      const title = $('snsTitle').value.trim();
+      if (!date || !title) { showToast('날짜와 제목을 입력해 주세요'); return; }
+      addSns({
+        date: date,
+        channel: $('snsChannel').value,
+        title: title,
+        status: $('snsStatus').value,
+        note: $('snsNote').value.trim()
+      });
+      $('snsTitle').value = '';
+      $('snsNote').value = '';
+    });
+
+    // 체험단 기록 폼
+    $('campaignForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      const title = $('campTitle').value.trim();
+      const date = $('campDate').value || toLocalDateStr(new Date());
+      if (!title) { showToast('제목을 입력해 주세요'); return; }
+      addCampaign({
+        owner: $('campOwner').value,
+        type: $('campType').value,
+        title: title,
+        status: $('campStatus').value,
+        date: date,
+        note: $('campNote').value.trim()
+      });
+      $('campTitle').value = '';
+      $('campNote').value = '';
+    });
+
+    // Firebase 모달
+    $('firebaseBtn').addEventListener('click', openFbModal);
+    $('fbClose').addEventListener('click', closeFbModal);
+    $('firebaseModal').addEventListener('click', function (ev) {
+      if (ev.target === $('firebaseModal')) closeFbModal();
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && !$('firebaseModal').hidden) closeFbModal();
+    });
+    $('fbConnectBtn').addEventListener('click', onFbConnectClick);
+    $('fbDisconnectBtn').addEventListener('click', onFbDisconnectClick);
+
+    // 복사 버튼 (모달 내 위임)
+    $('firebaseModal').addEventListener('click', function (ev) {
+      const btn = ev.target.closest ? ev.target.closest('.copy-btn') : null;
+      if (!btn) return;
+      const key = btn.dataset.copy;
+      const text = apiTexts[key];
+      if (text) copyText(text, btn);
+    });
+  }
+
+  function init() {
+    setupForms();
+    renderQuickChips();
+    bindEvents();
+    buildApiBlocks();
+
+    const tabFromHash = (location.hash || '').replace('#', '');
+    if (['chat', 'office', 'campaign'].indexOf(tabFromHash) !== -1) state.activeTab = tabFromHash;
+
+    const cfg = registerConfiguredFirebase();
+    if (cfg) {
+      setFbResult('저장된 Firebase 설정으로 실시간 연결을 준비하고 있어요…', 'info');
+      startLive(cfg).then(function () {
+        setFbResult('✅ 저장된 Firebase 설정으로 실시간 연결됐어요.', 'ok');
+      }).catch(function (err) {
+        console.warn('[Firebase 자동 연결 실패]', err);
+        enterPreviewMode().then(function () {
+          setFbResult('저장된 Firebase 설정으로 연결하지 못해 미리보기 모드로 전환했어요: ' + friendlyError(err), 'err');
+        });
+      });
+    } else {
+      enterPreviewMode();
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
