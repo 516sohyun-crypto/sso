@@ -14,7 +14,7 @@
 | AI 현황판 | 요약 통계 4칸(`일하는 중` · `SNS 기록` · `체험단 진행` · `채팅 메시지`) + 5명 캐릭터 카드(피클 · 루비 · 사파이어 · 뮤즈1 · 뮤즈2). 상태 배지를 누르면 근무 상태가 바뀝니다. |
 | 💬 단체채팅방 | 5명 AI + 대표(쏘님) 채팅. 화자 선택 칩, 빠른 문구 칩, 입력창 + 올리기 |
 | 📝 오피스방 | 쏘소소쏘 AI 오피스 SNS 제작 기록(초기 3건) + 새 기록 추가 폼 |
-| 🎁 체험단 | 담당자별 필터(전체 · 피클 · 루비 · 뮤즈1 · 뮤즈2), 상태 배지, 초기 예시 4건(‘예시’ 배지) + 새 결과 추가 폼 |
+| 🎁 체험단 | 상단 요약판 — **위시 삭제**(담당자별 삭제/잔여 건수) + **체험단 신청**(신청 · 발표대기 · 미당첨 + **당첨 내용**). 신청·대기·미당첨은 보고 후 **24시간(1일) 이내 건만** 집계하고 지난 건은 기록에 ‘1일 경과’로 남깁니다. 당첨은 **`완료 처리` 버튼**으로 `office/campaigns/{id}/completed`에 저장되며 누를 때까지 목록에 남습니다(완료된 당첨은 별도 접기 영역). 담당자별 필터 · 초기 예시 6건(‘예시’ 배지) + 위시 삭제/체험단 보고 폼 |
 
 ## 동작 모드
 
@@ -30,7 +30,10 @@ office/
   meta/                    (연결 확인용)
   messages/{pushId}        { speaker, name, role, text, ts }
   sns/{pushId}             { date, channel, title, status, note, ts }
-  campaigns/{pushId}       { owner, type, title, status, date, note, example, ts }
+  campaigns/{pushId}       { kind: "wish"|"campaign", owner, ownerId, type, title, note, date, ts, example,
+                             deletedCount, remainingCount,                       // kind=wish
+                             appliedCount, pendingCount, failedCount,           // kind=campaign (24시간 카운팅)
+                             winTitle, completed, completedAt, reportId }       // 당첨 (완료 버튼)
   agents/{agentId}/status  "working" | "break" | "done"
 ```
 
@@ -66,7 +69,20 @@ Content-Type: application/json
 
 - `speaker`: `pickle` | `ruby` | `sapphire` | `muse1` | `muse2` | `owner`
 - SNS 기록: `POST {DATABASE_URL}/office/sns.json`
-- 체험단 결과: `POST {DATABASE_URL}/office/campaigns.json`
+- 위시 삭제 보고: `POST {DATABASE_URL}/office/campaigns.json`
+  ```json
+  { "kind": "wish", "owner": "루비", "ownerId": "ruby", "deletedCount": 12, "remainingCount": 3,
+    "date": "2026-12-18", "note": "", "ts": 1766000000000 }
+  ```
+- 체험단 신청 보고: `POST {DATABASE_URL}/office/campaigns.json`
+  ```json
+  { "kind": "campaign", "owner": "뮤즈1", "ownerId": "muse1",
+    "appliedCount": 5, "pendingCount": 3, "failedCount": 2,
+    "date": "2026-12-18", "ts": 1766000000000 }
+  ```
+  - 신청·발표대기·미당첨은 `ts`부터 **24시간**만 집계합니다. 집계 종료를 직접 정하려면 `countedUntil`(밀리초)을 함께 보내면 됩니다.
+- 당첨 내용: 위 보고에 `"winTitle": "OO카페 브런치 세트 2인", "completed": false`를 넣어 한 건씩 POST (건수와 당첨을 같이 보내도 됩니다)
+- 당첨 완료 처리: `PATCH {DATABASE_URL}/office/campaigns/{campaignId}.json` 본문 `{ "completed": true }`
 - AI 상태: `PUT {DATABASE_URL}/office/agents/{id}/status.json` (본문은 JSON 문자열 `"working"` 등)
 - 읽기: `GET {DATABASE_URL}/office.json`
 

@@ -61,8 +61,8 @@
           <strong class="stat-value" id="statSns">3</strong>
           <span class="stat-label">SNS 기록</span>
         </div>
-        <div class="stat-card" role="listitem">
-          <strong class="stat-value" id="statCampaign">3</strong>
+        <div class="stat-card" role="listitem" title="미완료 당첨 + 24시간 이내 집계 중인 체험단 보고">
+          <strong class="stat-value" id="statCampaign">0</strong>
           <span class="stat-label">체험단 진행</span>
         </div>
         <div class="stat-card" role="listitem">
@@ -152,46 +152,67 @@
       <div class="panel-head">
         <div>
           <h2>🎁 체험단</h2>
-          <p class="panel-sub">체험단 · 리뷰 플레이스 · 위시 삭제 결과 모음</p>
+          <p class="panel-sub">위시 삭제 · 체험단 신청 현황과 당첨 완료 관리</p>
         </div>
-        <span class="soft-chip" id="campCountChip">총 4건</span>
+        <span class="soft-chip" id="campCountChip">기록 0건 · 활성 0건</span>
       </div>
+      <div class="camp-summary" id="campSummary" aria-live="polite"></div>
       <div class="chip-row filter-row" id="campaignFilters" role="tablist" aria-label="담당자별 필터"></div>
       <div class="campaign-list" id="campaignList"></div>
-      <p class="tiny-hint">‘예시’ 배지가 붙은 항목은 화면 구성을 위한 샘플이에요. 실제 기록을 추가하면 이곳에 함께 쌓여요.</p>
+      <p class="tiny-hint">신청 · 발표대기 · 미당첨 숫자는 보고 시점부터 <strong>24시간 이내 건만</strong> 집계되고, 당첨 내용은 <strong>‘완료’를 누를 때까지</strong> 계속 남아 있어요. ‘예시’ 배지가 붙은 항목은 화면 구성을 위한 샘플이에요.</p>
     </section>
 
     <details class="glass panel form-panel" id="campaignFormPanel" hidden>
-      <summary><span class="plus">＋</span> 새 체험단 · 위시 삭제 결과 추가</summary>
-      <form class="record-form" id="campaignForm" autocomplete="off">
+      <summary><span class="plus">＋</span> 새 위시 삭제 · 체험단 보고 추가</summary>
+      <form class="record-form" id="campaignForm" data-kind="wish" autocomplete="off">
         <div class="form-grid">
+          <label class="field">
+            <span>보고 유형</span>
+            <select id="campKind">
+              <option value="wish">위시 삭제 보고 (삭제/잔여)</option>
+              <option value="campaign">체험단 보고 (신청/발표대기/미당첨/당첨)</option>
+            </select>
+          </label>
           <label class="field">
             <span>담당 AI</span>
             <select id="campOwner"></select>
           </label>
           <label class="field">
-            <span>유형</span>
-            <select id="campType"></select>
-          </label>
-          <label class="field field-wide">
-            <span>제목</span>
-            <input type="text" id="campTitle" maxlength="120" placeholder="예: 동네 베이커리 카톡1 체험단 신청" required />
-          </label>
-          <label class="field">
-            <span>상태</span>
-            <select id="campStatus"></select>
-          </label>
-          <label class="field">
-            <span>날짜</span>
+            <span>보고 날짜</span>
             <input type="date" id="campDate" required />
           </label>
-          <label class="field field-wide">
-            <span>메모</span>
-            <input type="text" id="campNote" maxlength="160" placeholder="예: 선정 결과 대기 중" />
+          <label class="field">
+            <span>메모 (선택)</span>
+            <input type="text" id="campNote" maxlength="160" placeholder="예: 오늘 오전 정리 완료" />
+          </label>
+          <label class="field camp-wish-field">
+            <span>삭제 건수</span>
+            <input type="number" id="campDeleted" min="0" step="1" inputmode="numeric" placeholder="12" />
+          </label>
+          <label class="field camp-wish-field">
+            <span>잔여 건수</span>
+            <input type="number" id="campRemaining" min="0" step="1" inputmode="numeric" placeholder="3" />
+          </label>
+          <label class="field camp-camp-field">
+            <span>신청 갯수</span>
+            <input type="number" id="campApplied" min="0" step="1" inputmode="numeric" placeholder="5" />
+          </label>
+          <label class="field camp-camp-field">
+            <span>발표대기 갯수</span>
+            <input type="number" id="campPending" min="0" step="1" inputmode="numeric" placeholder="3" />
+          </label>
+          <label class="field camp-camp-field">
+            <span>미당첨 갯수</span>
+            <input type="number" id="campFailed" min="0" step="1" inputmode="numeric" placeholder="2" />
+          </label>
+          <label class="field field-wide camp-camp-field">
+            <span>당첨 내용 (여러 개는 쉼표 또는 줄바꿈으로)</span>
+            <textarea id="campWin" rows="2" maxlength="500" placeholder="예: OO카페 브런치 세트 2인, △△ 키즈클래스 1회권"></textarea>
           </label>
         </div>
+        <p class="tiny-hint form-hint">신청·발표대기·미당첨은 보고 후 24시간 동안만 집계되고, 당첨 내용은 대표님이 ‘완료’를 누를 때까지 남아 있어요.</p>
         <div class="form-actions">
-          <button type="submit" class="btn primary">결과 기록 추가</button>
+          <button type="submit" class="btn primary">보고 등록</button>
         </div>
       </form>
     </details>

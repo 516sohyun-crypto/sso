@@ -664,6 +664,127 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
 .camp-owner { font-size: 12.5px; font-weight: 800; color: #5a3f8a; }
 .camp-date { font-size: 11.5px; color: var(--ink-faint); font-weight: 600; margin-left: 4px; }
 .filter-row { margin-bottom: 12px; }
+
+/* campaign summary board (위시 삭제 · 체험단 신청 · 당첨) */
+.camp-summary { display: grid; gap: 12px; margin-bottom: 14px; }
+.sum-card {
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 14px 30px -26px rgba(110, 70, 170, 0.65);
+  padding: 14px 16px 16px;
+}
+.sum-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.sum-head h3 { margin: 0; font-size: 15px; font-weight: 800; color: #473660; letter-spacing: -0.01em; }
+.sum-chip {
+  font-size: 10.5px; font-weight: 800; color: #7250bd;
+  background: rgba(240, 232, 255, 0.95);
+  border: 1px solid rgba(214, 196, 245, 0.5);
+  border-radius: 999px; padding: 3px 9px; white-space: nowrap;
+}
+.sum-table { display: flex; flex-direction: column; gap: 5px; }
+.sum-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 48px 48px minmax(74px, auto);
+  align-items: center; gap: 6px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(250, 246, 255, 0.78);
+  font-size: 12.5px; font-weight: 700; color: #5b4a78;
+}
+.sum-row.camp-row { grid-template-columns: minmax(0, 1.3fr) 38px 38px 44px minmax(74px, auto); }
+.sum-row-head { background: transparent; padding: 0 10px; font-size: 11px; font-weight: 800; color: var(--ink-faint); }
+.sum-row.is-empty { background: rgba(250, 246, 255, 0.45); opacity: 0.72; }
+.sum-owner { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.sum-owner b { font-weight: 800; color: #4a345f; white-space: nowrap; }
+.sum-owner em { font-style: normal; font-size: 10.5px; font-weight: 700; color: #9a80cd; white-space: nowrap; }
+.sum-num { text-align: right; font-variant-numeric: tabular-nums; color: #7a6a95; }
+.sum-num.strong { font-size: 14px; font-weight: 800; color: #4a2f7e; }
+.sum-state { text-align: right; font-size: 10.5px; font-weight: 800; color: #8c7fab; white-space: nowrap; }
+.sum-state.on { color: #1c8a63; }
+.sum-state.off { color: #b0a4c2; font-weight: 700; }
+.sum-total {
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px dashed rgba(200, 178, 235, 0.6);
+  font-size: 12.5px; font-weight: 700; color: #6f6188;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 3px;
+}
+.sum-total strong { font-size: 15px; color: #5a3f8a; font-variant-numeric: tabular-nums; padding: 0 1px; }
+.sum-flag {
+  margin-left: 6px;
+  font-size: 10.5px; font-weight: 800; color: #a17415;
+  background: repeating-linear-gradient(135deg, #fff8e6, #fff8e6 5px, #ffefc7 5px, #ffefc7 10px);
+  border: 1px dashed #e6c06a; border-radius: 999px; padding: 2px 8px;
+}
+.sum-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 10px; }
+.sum-metric {
+  border-radius: 14px; padding: 9px 4px;
+  text-align: center;
+  background: rgba(238, 245, 255, 0.92);
+  border: 1px solid rgba(212, 228, 255, 0.9);
+}
+.sum-metric strong { display: block; font-size: 19px; font-weight: 800; line-height: 1.15; color: #3f5f92; font-variant-numeric: tabular-nums; }
+.sum-metric span { font-size: 10.5px; font-weight: 800; color: #7d90b3; letter-spacing: -0.02em; }
+.sum-metric.win { background: rgba(255, 244, 250, 0.95); border-color: rgba(255, 208, 228, 0.9); }
+.sum-metric.win strong { color: #c0407f; }
+.sum-metric.win span { color: #c07ba1; }
+
+/* 당첨 내용 — 완료 버튼 */
+.win-block { margin-top: 12px; padding-top: 11px; border-top: 1px dashed rgba(200, 178, 235, 0.6); display: flex; flex-direction: column; gap: 7px; }
+.win-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.win-head h4 { margin: 0; font-size: 13.5px; font-weight: 800; color: #4c3a66; }
+.win-count { font-size: 10.5px; font-weight: 800; color: #c0407f; background: rgba(255, 240, 247, 0.95); border: 1px solid rgba(255, 208, 228, 0.9); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.win-empty { margin: 0; font-size: 12px; font-weight: 600; line-height: 1.6; color: var(--ink-faint); }
+.win-item {
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 10px; border-radius: 14px;
+  background: linear-gradient(135deg, #fff7fc, #fff);
+  border: 1px solid rgba(255, 208, 232, 0.75);
+}
+.win-item.is-done { background: rgba(248, 246, 252, 0.92); border-color: rgba(224, 216, 238, 0.9); }
+.win-avatar { width: 32px; height: 32px; }
+.win-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.win-title { font-size: 13px; font-weight: 800; color: #43325e; overflow-wrap: anywhere; }
+.win-item.is-done .win-title { color: #7d7191; text-decoration: line-through; text-decoration-color: rgba(160, 140, 190, 0.6); }
+.win-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 700; color: var(--ink-faint); }
+.win-done-at { color: #2f8a6b; }
+.win-btn {
+  font-family: inherit; flex: 0 0 auto;
+  font-size: 11.5px; font-weight: 800; color: #fff;
+  background: linear-gradient(135deg, #f074bd, #e0459c);
+  border: none; border-radius: 999px; padding: 7px 12px;
+  cursor: pointer; white-space: nowrap;
+  box-shadow: 0 8px 16px -10px rgba(200, 60, 140, 0.9);
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+.win-btn:hover { filter: brightness(1.05); transform: translateY(-1px); }
+.win-btn.ghost { background: rgba(255, 255, 255, 0.96); color: #8a7aa6; border: 1px solid rgba(210, 196, 232, 0.9); box-shadow: none; }
+.win-btn.ghost:hover { background: #fff; }
+.win-done-wrap summary { cursor: pointer; font-size: 12px; font-weight: 800; color: #8a7aa6; padding: 4px 2px; list-style: none; }
+.win-done-wrap summary::-webkit-details-marker { display: none; }
+.win-done-wrap summary::before { content: '\25B8  '; }
+.win-done-wrap[open] summary::before { content: '\25BE  '; }
+.win-done-wrap .win-item { margin-top: 6px; }
+.win-actions { display: flex; justify-content: flex-end; }
+
+.camp-metrics { display: flex; flex-wrap: wrap; gap: 5px; }
+.metric {
+  display: inline-flex; align-items: baseline; gap: 4px;
+  font-size: 11.5px; font-weight: 800; color: #5f4f7d;
+  background: rgba(243, 238, 252, 0.95);
+  border: 1px solid rgba(224, 212, 244, 0.8);
+  border-radius: 999px; padding: 3px 10px;
+}
+.metric b { font-size: 13px; color: #4a2f7e; font-variant-numeric: tabular-nums; }
+.badge-counting { background: rgba(228, 246, 255, 0.98); color: #2b6fa8; }
+.badge-expired { background: rgba(243, 240, 248, 0.98); color: #8d82a0; }
+.badge-win { background: rgba(255, 238, 247, 0.98); color: #c0407f; }
+.campaign-card.is-done { background: rgba(250, 248, 253, 0.9); }
+.camp-avatar-generic {
+  display: grid; place-items: center;
+  background: linear-gradient(135deg, #e9dcff, #ffe3f0);
+  color: #6f52b5; font-weight: 800; font-size: 16px;
+}
 .empty-state {
   text-align: center;
   padding: 30px 16px;
@@ -707,7 +828,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .field-wide { grid-column: 1 / -1; }
 .field > span { font-size: 12px; font-weight: 800; color: #8068ae; padding-left: 2px; }
-.field input, .field select {
+.field input, .field select, .field textarea {
   font-family: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -721,8 +842,12 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   min-width: 0;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.field input:focus, .field select:focus { border-color: #b692f5; box-shadow: 0 0 0 4px rgba(166, 120, 240, 0.14); }
-.field input::placeholder { color: #b3a6c7; font-weight: 500; }
+.field input:focus, .field select:focus, .field textarea:focus { border-color: #b692f5; box-shadow: 0 0 0 4px rgba(166, 120, 240, 0.14); }
+.field input::placeholder, .field textarea::placeholder { color: #b3a6c7; font-weight: 500; }
+.field textarea { resize: vertical; min-height: 54px; line-height: 1.5; }
+.form-hint { margin: 10px 0 0; text-align: left; }
+#campaignForm[data-kind="wish"] .camp-camp-field { display: none; }
+#campaignForm[data-kind="campaign"] .camp-wish-field { display: none; }
 .form-actions { margin-top: 14px; display: flex; justify-content: flex-end; }
 
 /* ---------- footer ---------- */
@@ -914,6 +1039,15 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   }
   .record-date .rd-day { font-size: 12.5px; }
   .form-grid { grid-template-columns: 1fr; }
+  .sum-card { padding: 13px 12px 14px; }
+  .sum-row { padding: 7px 7px; gap: 4px; grid-template-columns: minmax(0, 1.2fr) 40px 40px minmax(66px, auto); }
+  .sum-row.camp-row { grid-template-columns: minmax(0, 1.15fr) 32px 32px 38px minmax(66px, auto); }
+  .sum-row-head { padding: 0 7px; font-size: 10px; }
+  .sum-owner em { display: none; }
+  .sum-state { font-size: 10px; }
+  .sum-metrics { gap: 5px; }
+  .sum-metric strong { font-size: 17px; }
+  .win-btn { padding: 6px 10px; font-size: 11px; }
   .record-form { padding: 14px 16px 18px; }
   .form-panel summary { padding: 14px 16px; }
   .modal-card { padding: 18px 16px 20px; border-radius: 24px; }
@@ -924,6 +1058,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   .firebase-btn { padding: 8px 12px; font-size: 12.5px; }
   h1 { font-size: 24px; }
   .stat-value { font-size: 18px; }
+  .sum-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

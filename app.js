@@ -37,9 +37,10 @@
   const SNS_STATUS = ['제작 예정', '제작 중', 'QA 진행', '발행 완료', '업로드 완료'];
 
   const CAMP_OWNERS = ['피클', '루비', '뮤즈1', '뮤즈2'];
-  const CAMP_TYPES = ['카톡1 체험단', '카톡2 체험단', '리뷰 플레이스', '위시 삭제', '블로그'];
-  const CAMP_STATUS = ['신청 완료', '선정', '리뷰 작성 중', '위시 삭제 완료'];
+  const CAMP_OWNER_ID = { '피클': 'pickle', '루비': 'ruby', '뮤즈1': 'muse1', '뮤즈2': 'muse2' };
+  const CAMP_CHANNEL = { '피클': '카톡1', '루비': '카톡2', '뮤즈1': '카톡1', '뮤즈2': '카톡2' };
   const CAMP_FILTERS = ['전체'].concat(CAMP_OWNERS);
+  const COUNT_WINDOW_MS = 24 * 60 * 60 * 1000;   // 보고·발표 시점부터 1일(24시간)만 카운팅
 
   const QUICK_PHRASES = ['오늘 할 일 완료!', '체험단 신청 완료 🎁', '인수인계 확인 ✨'];
 
@@ -136,6 +137,124 @@
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '(' + WEEKDAYS[d.getDay()] + ')';
   }
 
+  /* --- 체험단 레코드 유틸 (위시 삭제 / 체험단 보고 / 당첨) --- */
+  function toCount(v) {
+    const n = Number(v);
+    return isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+
+  function ownerFromAny(v) {
+    const raw = String(v || '').trim();
+    if (!raw) return '';
+    const lower = raw.toLowerCase();
+    const byId = { pickle: '피클', ruby: '루비', muse1: '뮤즈1', muse2: '뮤즈2' };
+    if (byId[lower]) return byId[lower];
+    for (let i = 0; i < CAMP_OWNERS.length; i++) {
+      if (CAMP_OWNERS[i] === raw) return raw;
+    }
+    return raw;
+  }
+
+  function kindOf(raw) {
+    const kind = String((raw && raw.kind) || '');
+    if (kind === 'wish' || kind === 'campaign') return kind;
+    const type = String((raw && raw.type) || '');
+    if (type.indexOf('위시') !== -1) return 'wish';
+    return 'campaign';
+  }
+
+  function hasCounts(r) {
+    if (!r) return false;
+    if (r.kind === 'wish') return (r.deletedCount + r.remainingCount) > 0;
+    return (r.appliedCount + r.pendingCount + r.failedCount) > 0;
+  }
+
+  function normalizeCampaignRecord(raw) {
+    const r = Object.assign({}, raw || {});
+    const kind = kindOf(r);
+    const owner = ownerFromAny(r.owner);
+    const ts = normalizeTs(r.ts);
+
+    let until = Number(r.countedUntil);
+    if (!isFinite(until) || until <= 0) until = 0;
+    else if (until < 1e12) until = until * 1000;
+
+    let winTitle = String(r.winTitle || r.win || '').trim();
+    const countsHere = toCount(r.deletedCount) + toCount(r.remainingCount) + toCount(r.appliedCount) + toCount(r.pendingCount) + toCount(r.failedCount);
+    const status = String(r.status || '');
+    if (!winTitle && kind === 'campaign' && countsHere === 0 && (status.indexOf('선정') !== -1 || status.indexOf('당첨') !== -1)) {
+      winTitle = String(r.title || '').trim();   // 예전 구조의 '선정' 기록 호환
+    }
+
+    return {
+      id: String(r.id || ''),
+      owner: owner,
+      ownerId: String(r.ownerId || CAMP_OWNER_ID[owner] || ''),
+      kind: kind,
+      type: String(r.type || ((CAMP_CHANNEL[owner] || '카톡') + (kind === 'wish' ? ' 위시 삭제' : ' 체험단'))),
+      title: String(r.title || '').trim(),
+      note: String(r.note || '').trim(),
+      date: String(r.date || toLocalDateStr(new Date(ts))),
+      ts: ts,
+      countedUntil: until || (ts + COUNT_WINDOW_MS),
+      deletedCount: toCount(r.deletedCount),
+      remainingCount: toCount(r.remainingCount),
+      appliedCount: toCount(r.appliedCount),
+      pendingCount: toCount(r.pendingCount),
+      failedCount: toCount(r.failedCount),
+      winTitle: winTitle,
+      completed: r.completed === true,
+      completedAt: r.completedAt ? normalizeTs(r.completedAt) : 0,
+      reportId: String(r.reportId || ''),
+      example: r.example === true
+    };
+  }
+
+  // 외부 AI가 보내는 저장용 페이로드 (화면 내부 계산값은 저장하지 않음)
+  function campaignPayload(r) {
+    const out = {
+      kind: r.kind,
+      owner: r.owner,
+      ownerId: r.ownerId,
+      type: r.type,
+      title: r.title || '',
+      note: r.note || '',
+      date: r.date,
+      ts: r.ts,
+      example: !!r.example
+    };
+    if (r.kind === 'wish') {
+      out.deletedCount = toCount(r.deletedCount);
+      out.remainingCount = toCount(r.remainingCount);
+    } else {
+      out.appliedCount = toCount(r.appliedCount);
+      out.pendingCount = toCount(r.pendingCount);
+      out.failedCount = toCount(r.failedCount);
+    }
+    if (r.winTitle) {
+      out.winTitle = r.winTitle;
+      out.completed = !!r.completed;
+      if (r.completedAt) out.completedAt = r.completedAt;
+    }
+    if (r.reportId) out.reportId = r.reportId;
+    if (r.legacyCountedUntil) out.countedUntil = r.legacyCountedUntil;
+    return out;
+  }
+
+  function countEndsAt(r) { return Number(r.countedUntil) || (Number(r.ts) + COUNT_WINDOW_MS); }
+
+  function isCounting(r, now) {
+    return hasCounts(r) && (now || Date.now()) < countEndsAt(r);
+  }
+
+  function hoursLeftText(r, now) {
+    const left = countEndsAt(r) - (now || Date.now());
+    if (left <= 0) return '1일 경과';
+    const hours = Math.ceil(left / (60 * 60 * 1000));
+    if (hours >= 1) return hours + '시간 남음';
+    return Math.max(1, Math.ceil(left / (60 * 1000))) + '분 남음';
+  }
+
   function snapToArray(val) {
     if (!val) return [];
     if (Array.isArray(val)) return val.filter(function (x) { return x && typeof x === 'object'; });
@@ -183,35 +302,58 @@
   }
 
   function seedCampaigns() {
-    const today = toLocalDateStr(new Date());
+    const H = 60 * 60 * 1000;
+    const now = Date.now();
+    const today = toLocalDateStr(new Date(now));
     return [
       {
-        id: 'seed-camp-1', seedId: 'pickle-kakao1',
-        owner: '피클', type: '카톡1 체험단',
-        title: '동네 베이커리 카톡1 체험단 신청 (예시)',
-        status: '신청 완료', date: today, note: '피클이 카톡1 체험단을 신청하면 이곳에 기록돼요.',
-        example: true, ts: 1765860001000
+        id: 'seed-camp-wish-pickle', seedId: 'pickle-wish', kind: 'wish',
+        owner: '피클', ownerId: 'pickle', type: '카톡1 위시 삭제',
+        deletedCount: 12, remainingCount: 3,
+        title: '[카톡1 위시 삭제] 삭제 12건 · 잔여 3건',
+        date: today, note: '피클이 카톡1 위시 삭제를 보고하면 이 형식으로 쌓여요.',
+        example: true, ts: now - 2 * H
       },
       {
-        id: 'seed-camp-2', seedId: 'ruby-wish',
-        owner: '루비', type: '위시 삭제',
-        title: '카톡2 위시리스트 정리 · 삭제 (예시)',
-        status: '위시 삭제 완료', date: today, note: '루비가 카톡2 위시를 삭제하면 이곳에 기록돼요.',
-        example: true, ts: 1765860002000
+        id: 'seed-camp-wish-ruby', seedId: 'ruby-wish', kind: 'wish',
+        owner: '루비', ownerId: 'ruby', type: '카톡2 위시 삭제',
+        deletedCount: 8, remainingCount: 5,
+        title: '[카톡2 위시 삭제] 삭제 8건 · 잔여 5건',
+        date: today, note: '루비가 카톡2 위시 삭제를 보고하면 이 형식으로 쌓여요.',
+        example: true, ts: now - 5 * H
       },
       {
-        id: 'seed-camp-3', seedId: 'muse1-reviewplace',
-        owner: '뮤즈1', type: '리뷰 플레이스',
-        title: '리뷰 플레이스 체험단 신청 (예시)',
-        status: '선정', date: today, note: '뮤즈1이 리뷰 플레이스에 신청·선정되면 이곳에 기록돼요.',
-        example: true, ts: 1765860003000
+        id: 'seed-camp-report-muse1', seedId: 'muse1-campaign', kind: 'campaign',
+        owner: '뮤즈1', ownerId: 'muse1', type: '카톡1 체험단',
+        appliedCount: 5, pendingCount: 3, failedCount: 2,
+        title: '[카톡1 체험단] 신청 5건 · 발표대기 3건 · 미당첨 2건',
+        date: today, note: '뮤즈1이 카톡1 체험단 결과를 보고하면 이 형식으로 쌓여요.',
+        example: true, ts: now - 3 * H
       },
       {
-        id: 'seed-camp-4', seedId: 'muse2-kakao2',
-        owner: '뮤즈2', type: '카톡2 체험단',
-        title: '카톡2 체험단 신청 · 리뷰 작성 (예시)',
-        status: '리뷰 작성 중', date: today, note: '뮤즈2가 카톡2 체험단에 신청·작성하면 이곳에 기록돼요.',
-        example: true, ts: 1765860004000
+        id: 'seed-camp-win-muse1', seedId: 'muse1-win', kind: 'campaign',
+        owner: '뮤즈1', ownerId: 'muse1', type: '카톡1 체험단',
+        winTitle: '동네 베이커리 브런치 세트 2인',
+        title: '🏆 동네 베이커리 브런치 세트 2인', completed: false,
+        date: today, note: '', reportId: 'seed-camp-report-muse1',
+        example: true, ts: now - 3 * H
+      },
+      {
+        id: 'seed-camp-report-muse2', seedId: 'muse2-campaign', kind: 'campaign',
+        owner: '뮤즈2', ownerId: 'muse2', type: '카톡2 체험단',
+        appliedCount: 4, pendingCount: 1, failedCount: 1,
+        title: '[카톡2 체험단] 신청 4건 · 발표대기 1건 · 미당첨 1건',
+        date: toLocalDateStr(new Date(now - 26 * H)),
+        note: '보고한 지 24시간이 지나면 이렇게 집계에서 빠지고 기록만 남아요.',
+        example: true, ts: now - 26 * H
+      },
+      {
+        id: 'seed-camp-win-muse2', seedId: 'muse2-win', kind: 'campaign',
+        owner: '뮤즈2', ownerId: 'muse2', type: '카톡2 체험단',
+        winTitle: '키즈 워터파크 2인권',
+        title: '🏆 키즈 워터파크 2인권', completed: true, completedAt: now - 20 * H,
+        date: toLocalDateStr(new Date(now - 30 * H)), note: '', reportId: 'seed-camp-report-muse2',
+        example: true, ts: now - 30 * H
       }
     ];
   }
@@ -260,7 +402,9 @@
     if (saved && typeof saved === 'object') {
       state.messages = Array.isArray(saved.messages) ? saved.messages : seedMessages();
       state.sns = Array.isArray(saved.sns) ? saved.sns : seedSns();
-      state.campaigns = Array.isArray(saved.campaigns) ? saved.campaigns : seedCampaigns();
+      state.campaigns = Array.isArray(saved.campaigns)
+        ? saved.campaigns.map(normalizeCampaignRecord)
+        : seedCampaigns().map(normalizeCampaignRecord);
       const base = seedAgents();
       if (saved.agents && typeof saved.agents === 'object') {
         AGENTS.forEach(function (a) {
@@ -272,7 +416,7 @@
     } else {
       state.messages = seedMessages();
       state.sns = seedSns();
-      state.campaigns = seedCampaigns();
+      state.campaigns = seedCampaigns().map(normalizeCampaignRecord);
       state.agents = seedAgents();
       previewSave();
     }
@@ -372,20 +516,17 @@
         renderCampaigns(); renderStats(); renderTabsCounts();
         if (!liveSeedTried.campaigns) {
           liveSeedTried.campaigns = true;
-          const obj = {};
-          seedCampaigns().forEach(function (r) {
-            obj['seed-' + r.seedId] = {
-              owner: r.owner, type: r.type, title: r.title, status: r.status,
-              date: r.date, note: r.note, example: true, ts: r.ts
-            };
+          const seeds = seedCampaigns().map(normalizeCampaignRecord);
+          seeds.forEach(function (r) {
+            const payload = campaignPayload(r);
+            if (r.reportId === 'seed-camp-report-muse1') payload.reportId = 'seed-muse1-campaign';
+            if (r.reportId === 'seed-camp-report-muse2') payload.reportId = 'seed-muse2-campaign';
+            db.ref('office/campaigns/seed-' + r.seedId).set(payload).catch(function (err) { console.warn('체험단 시드 실패', err); });
           });
-          db.ref('office/campaigns').set(obj).catch(function (err) { console.warn('체험단 시드 실패', err); });
         }
         return;
       }
-      state.campaigns = snapToArray(val).map(function (r) {
-        return Object.assign({}, r, { ts: normalizeTs(r.ts), example: !!r.example });
-      });
+      state.campaigns = snapToArray(val).map(normalizeCampaignRecord);
       renderCampaigns(); renderStats(); renderTabsCounts();
     });
 
@@ -476,20 +617,69 @@
     showToast('SNS 기록을 추가했어요 ✨');
   }
 
-  function addCampaign(rec) {
-    const payload = Object.assign({}, rec, { example: false, ts: Date.now() });
+  // 보고 1건 + 당첨 N건을 각각 레코드로 저장 (당첨은 campaigns/{id}/completed 로 완료 관리)
+  function addCampaignReports(list) {
+    const recs = (list || []).map(function (r) {
+      return normalizeCampaignRecord(Object.assign({}, r, { example: false, ts: r.ts || Date.now() }));
+    });
+    if (!recs.length) return;
+
     if (state.mode === 'live' && db) {
-      db.ref('office/campaigns').push(payload).catch(function (err) {
-        showToast('체험단 기록을 저장하지 못했어요: ' + friendlyError(err));
+      const countRec = recs.filter(function (r) { return !r.winTitle; })[0];
+      let countId = '';
+      if (countRec) {
+        const ref = db.ref('office/campaigns').push(campaignPayload(countRec));
+        countId = ref.key || '';
+      }
+      recs.filter(function (r) { return !!r.winTitle; }).forEach(function (r) {
+        const payload = campaignPayload(r);
+        if (countId) payload.reportId = countId;
+        db.ref('office/campaigns').push(payload).catch(function (err) {
+          showToast('당첨 내용을 저장하지 못했어요: ' + friendlyError(err));
+        });
       });
     } else {
-      state.campaigns.push(Object.assign({ id: uid('camp') }, payload));
+      let countId = '';
+      recs.forEach(function (r) {
+        if (!r.winTitle && !countId) countId = uid('camp');
+        const rec = Object.assign({}, r, { id: r.winTitle ? uid('win') : (countId || uid('camp')) });
+        if (r.winTitle && countId) rec.reportId = countId;
+        state.campaigns.push(rec);
+      });
       previewSave();
       renderCampaigns();
       renderStats();
       renderTabsCounts();
     }
-    showToast('체험단 결과를 기록했어요 🎁');
+
+    const wins = recs.filter(function (r) { return !!r.winTitle; }).length;
+    showToast(wins ? '체험단 보고와 당첨 ' + wins + '건을 등록했어요 🎁' : '체험단 보고를 등록했어요 🎁');
+  }
+
+  // 당첨 '완료' 토글 → Firebase office/campaigns/{id}/completed 즉시 저장
+  function setWinCompleted(id, completed) {
+    const rec = state.campaigns.find(function (c) { return c.id === id; });
+    if (!rec) return;
+    const when = completed ? Date.now() : 0;
+
+    rec.completed = !!completed;
+    rec.completedAt = when;
+    renderCampaigns();
+    renderStats();
+    renderTabsCounts();
+
+    if (state.mode === 'live' && db) {
+      db.ref('office/campaigns/' + id).update({ completed: !!completed, completedAt: when })
+        .then(function () {
+          showToast(completed ? '완료로 표시했어요 ✅ 모든 기기에 동기화됐어요' : '완료를 취소했어요');
+        })
+        .catch(function (err) {
+          showToast('완료 상태를 저장하지 못했어요: ' + friendlyError(err));
+        });
+    } else {
+      previewSave();
+      showToast(completed ? '완료로 표시했어요 ✅' : '완료를 취소했어요');
+    }
   }
 
   function setAgentStatus(agentId, next) {
@@ -549,14 +739,15 @@
   function renderStats() {
     $('statWorking').textContent = workingCount() + '/5';
     $('statSns').textContent = String(state.sns.length);
-    const active = state.campaigns.filter(function (c) { return c.status !== '위시 삭제 완료'; }).length;
+    const active = campaignActiveCount();
     $('statCampaign').textContent = String(active);
+    $('statCampaign').title = '미완료 당첨 ' + openWins().length + '건 · 24시간 내 집계 중인 보고 ' + (active - openWins().length) + '명';
     $('statMessages').textContent = String(state.messages.length);
   }
 
   function renderTabsCounts() {
     $('tabCountSns').textContent = String(state.sns.length);
-    $('tabCountCamp').textContent = String(state.campaigns.length);
+    $('tabCountCamp').textContent = String(campaignActiveCount());
   }
 
   function renderAgents() {
@@ -743,12 +934,256 @@
     });
   }
 
-  function campStatusClass(status) {
-    const s = String(status || '');
-    if (s === '선정') return 'badge-selected';
-    if (s === '리뷰 작성 중') return 'badge-reviewing';
-    if (s === '위시 삭제 완료') return 'badge-wish';
-    return 'badge-applied';
+  function campaignTitle(r) {
+    if (r.title) return r.title;
+    const ch = CAMP_CHANNEL[r.owner] || '카톡';
+    if (r.kind === 'wish') return '[' + ch + ' 위시 삭제] 삭제 ' + r.deletedCount + '건 · 잔여 ' + r.remainingCount + '건';
+    return '[' + ch + ' 체험단] 신청 ' + r.appliedCount + '건 · 발표대기 ' + r.pendingCount + '건 · 미당첨 ' + r.failedCount + '건';
+  }
+
+  function ownerAvatarEl(name, extraClass) {
+    const owner = AGENTS.find(function (a) { return a.name === name; });
+    const av = el('div', 'camp-avatar' + (owner ? ' tone-' + owner.tone : '') + (extraClass ? ' ' + extraClass : ''));
+    if (owner) {
+      const img = el('img');
+      img.src = owner.img;
+      img.alt = owner.name;
+      img.loading = 'lazy';
+      av.appendChild(img);
+    } else {
+      av.classList.add('camp-avatar-generic');
+      av.textContent = String(name || '?').slice(0, 1);
+    }
+    return av;
+  }
+
+  function latestActive(now, owner, kind) {
+    const list = state.campaigns.filter(function (c) {
+      return c.owner === owner && c.kind === kind && isCounting(c, now);
+    }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    return list[0] || null;
+  }
+
+  function campaignRows(now) {
+    return CAMP_OWNERS.map(function (name) {
+      return {
+        name: name,
+        channel: CAMP_CHANNEL[name] || '',
+        wish: latestActive(now, name, 'wish'),
+        camp: latestActive(now, name, 'campaign')
+      };
+    });
+  }
+
+  function openWins() {
+    return state.campaigns.filter(function (c) { return !!c.winTitle && !c.completed; });
+  }
+
+  function doneWins() {
+    return state.campaigns.filter(function (c) { return !!c.winTitle && c.completed; });
+  }
+
+  // 미완료 당첨 + 24시간 이내 집계 중인 보고(담당자별) = 상단 '체험단 진행'
+  function campaignActiveCount(now) {
+    const t = now || Date.now();
+    let activeOwners = 0;
+    CAMP_OWNERS.forEach(function (name) {
+      if (latestActive(t, name, 'wish') || latestActive(t, name, 'campaign')) activeOwners++;
+    });
+    return activeOwners + openWins().length;
+  }
+
+  function metricEl(label, value) {
+    const box = el('span', 'metric');
+    box.appendChild(document.createTextNode(label + ' '));
+    box.appendChild(el('b', '', String(value)));
+    return box;
+  }
+
+  function winButton(rec, done, extraClass) {
+    const btn = el('button', 'win-btn' + (done ? ' ghost' : '') + (extraClass ? ' ' + extraClass : ''), done ? '완료 취소' : '완료 처리');
+    btn.type = 'button';
+    btn.dataset.winId = rec.id;
+    btn.dataset.done = done ? '1' : '0';
+    btn.setAttribute('aria-label', '"' + (rec.winTitle || '당첨') + '" ' + (done ? '완료 취소' : '완료 처리'));
+    btn.addEventListener('click', function () { setWinCompleted(rec.id, !done); });
+    return btn;
+  }
+
+  function buildWinItem(rec, done) {
+    const item = el('div', 'win-item' + (done ? ' is-done' : ''));
+    item.dataset.winId = rec.id;
+    item.appendChild(ownerAvatarEl(rec.owner, 'win-avatar'));
+
+    const info = el('div', 'win-info');
+    info.appendChild(el('strong', 'win-title', rec.winTitle));
+    const meta = el('div', 'win-meta');
+    meta.appendChild(el('span', '', rec.owner + ' · ' + fmtRecordDate(rec.date)));
+    if (done && rec.completedAt) meta.appendChild(el('span', 'win-done-at', fmtTime(rec.completedAt) + ' 완료'));
+    if (rec.example) meta.appendChild(el('span', 'badge badge-example', '예시'));
+    info.appendChild(meta);
+
+    item.appendChild(info);
+    item.appendChild(winButton(rec, done));
+    return item;
+  }
+
+  function buildWishSummary(rows, now) {
+    const card = el('section', 'sum-card sum-wish');
+    const head = el('div', 'sum-head');
+    head.appendChild(el('h3', '', '🧾 위시 삭제'));
+    head.appendChild(el('span', 'sum-chip', '24시간 집계'));
+    card.appendChild(head);
+
+    const table = el('div', 'sum-table');
+    const headRow = el('div', 'sum-row sum-row-head');
+    headRow.appendChild(el('span', 'sum-owner', '담당'));
+    headRow.appendChild(el('span', 'sum-num', '삭제'));
+    headRow.appendChild(el('span', 'sum-num', '잔여'));
+    headRow.appendChild(el('span', 'sum-state', '집계'));
+    table.appendChild(headRow);
+
+    let deleted = 0;
+    let remaining = 0;
+    let hasExample = false;
+
+    rows.forEach(function (row) {
+      const r = row.wish;
+      const line = el('div', 'sum-row' + (r ? '' : ' is-empty'));
+      const ownerCell = el('span', 'sum-owner');
+      ownerCell.appendChild(el('b', '', row.name));
+      ownerCell.appendChild(el('em', '', row.channel));
+      line.appendChild(ownerCell);
+
+      if (r) {
+        deleted += r.deletedCount;
+        remaining += r.remainingCount;
+        if (r.example) hasExample = true;
+        line.appendChild(el('span', 'sum-num strong', String(r.deletedCount)));
+        line.appendChild(el('span', 'sum-num strong', String(r.remainingCount)));
+        line.appendChild(el('span', 'sum-state on', hoursLeftText(r, now)));
+      } else {
+        line.appendChild(el('span', 'sum-num', '–'));
+        line.appendChild(el('span', 'sum-num', '–'));
+        line.appendChild(el('span', 'sum-state off', '집계 없음'));
+      }
+      table.appendChild(line);
+    });
+    card.appendChild(table);
+
+    const total = el('div', 'sum-total');
+    total.appendChild(document.createTextNode('합계 삭제 '));
+    total.appendChild(el('strong', '', String(deleted)));
+    total.appendChild(document.createTextNode('건 · 잔여 '));
+    total.appendChild(el('strong', '', String(remaining)));
+    total.appendChild(document.createTextNode('건'));
+    if (hasExample) total.appendChild(el('span', 'sum-flag', '예시 포함'));
+    card.appendChild(total);
+    return card;
+  }
+
+  function buildCampaignSummary(rows, now) {
+    const card = el('section', 'sum-card sum-camp');
+    const head = el('div', 'sum-head');
+    head.appendChild(el('h3', '', '🎯 체험단 신청'));
+    head.appendChild(el('span', 'sum-chip', '24시간 집계'));
+    card.appendChild(head);
+
+    let applied = 0;
+    let pending = 0;
+    let failed = 0;
+    let hasExample = false;
+    rows.forEach(function (row) {
+      if (!row.camp) return;
+      applied += row.camp.appliedCount;
+      pending += row.camp.pendingCount;
+      failed += row.camp.failedCount;
+      if (row.camp.example) hasExample = true;
+    });
+
+    const winsOpen = openWins();
+    const metrics = el('div', 'sum-metrics');
+    [['신청', applied, ''], ['발표대기', pending, ''], ['미당첨', failed, ''], ['당첨', winsOpen.length, 'win']].forEach(function (m) {
+      const box = el('div', 'sum-metric' + (m[2] ? ' ' + m[2] : ''));
+      box.appendChild(el('strong', '', String(m[1])));
+      box.appendChild(el('span', '', m[0]));
+      metrics.appendChild(box);
+    });
+    card.appendChild(metrics);
+
+    const table = el('div', 'sum-table');
+    const headRow = el('div', 'sum-row sum-row-head camp-row');
+    headRow.appendChild(el('span', 'sum-owner', '담당'));
+    headRow.appendChild(el('span', 'sum-num', '신청'));
+    headRow.appendChild(el('span', 'sum-num', '대기'));
+    headRow.appendChild(el('span', 'sum-num', '미당첨'));
+    headRow.appendChild(el('span', 'sum-state', '집계'));
+    table.appendChild(headRow);
+
+    rows.forEach(function (row) {
+      const r = row.camp;
+      const line = el('div', 'sum-row camp-row' + (r ? '' : ' is-empty'));
+      const ownerCell = el('span', 'sum-owner');
+      ownerCell.appendChild(el('b', '', row.name));
+      ownerCell.appendChild(el('em', '', row.channel));
+      line.appendChild(ownerCell);
+      if (r) {
+        line.appendChild(el('span', 'sum-num strong', String(r.appliedCount)));
+        line.appendChild(el('span', 'sum-num strong', String(r.pendingCount)));
+        line.appendChild(el('span', 'sum-num strong', String(r.failedCount)));
+        line.appendChild(el('span', 'sum-state on', hoursLeftText(r, now)));
+      } else {
+        line.appendChild(el('span', 'sum-num', '–'));
+        line.appendChild(el('span', 'sum-num', '–'));
+        line.appendChild(el('span', 'sum-num', '–'));
+        line.appendChild(el('span', 'sum-state off', '집계 없음'));
+      }
+      table.appendChild(line);
+    });
+    card.appendChild(table);
+
+    if (hasExample) {
+      const note = el('div', 'sum-total');
+      note.appendChild(el('span', 'sum-flag', '예시 포함'));
+      card.appendChild(note);
+    }
+
+    // 당첨 내용 — 완료를 누를 때까지 남는 목록
+    const winBlock = el('div', 'win-block');
+    const winHead = el('div', 'win-head');
+    winHead.appendChild(el('h4', '', '🏆 당첨 내용'));
+    winHead.appendChild(el('span', 'win-count', '미완료 ' + winsOpen.length + '건'));
+    winBlock.appendChild(winHead);
+
+    if (!winsOpen.length) {
+      winBlock.appendChild(el('p', 'win-empty', '아직 완료하지 않은 당첨이 없어요. 당첨이 올라오면 ‘완료’를 누를 때까지 이곳에 남아 있어요.'));
+    } else {
+      winsOpen.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+      winsOpen.forEach(function (w) { winBlock.appendChild(buildWinItem(w, false)); });
+    }
+
+    const done = doneWins().sort(function (a, b) { return (b.completedAt || b.ts) - (a.completedAt || a.ts); });
+    if (done.length) {
+      const details = document.createElement('details');
+      details.className = 'win-done-wrap';
+      const summary = document.createElement('summary');
+      summary.textContent = '완료된 당첨 ' + done.length + '건 보기';
+      details.appendChild(summary);
+      done.forEach(function (w) { details.appendChild(buildWinItem(w, true)); });
+      winBlock.appendChild(details);
+    }
+    card.appendChild(winBlock);
+
+    return card;
+  }
+
+  function renderCampaignSummary(now) {
+    const wrap = $('campSummary');
+    if (!wrap) return;
+    wrap.textContent = '';
+    const rows = campaignRows(now);
+    wrap.appendChild(buildWishSummary(rows, now));
+    wrap.appendChild(buildCampaignSummary(rows, now));
   }
 
   function renderCampaignFilters() {
@@ -771,65 +1206,78 @@
     });
   }
 
+  function buildCampaignCard(c, now) {
+    const card = el('article', 'campaign-card' + (c.winTitle && c.completed ? ' is-done' : ''));
+    card.dataset.recId = c.id;
+    card.appendChild(ownerAvatarEl(c.owner));
+
+    const main = el('div', 'camp-main');
+    const tags = el('div', 'record-tags');
+    tags.appendChild(el('span', 'camp-owner', c.owner || '담당 미정'));
+    tags.appendChild(el('span', 'tag tag-channel', c.type || (c.kind === 'wish' ? '위시 삭제' : '체험단')));
+    if (c.winTitle) {
+      tags.appendChild(el('span', 'badge badge-win', '🏆 당첨'));
+      if (c.completed) tags.appendChild(el('span', 'badge badge-done', '완료됨'));
+    } else if (hasCounts(c)) {
+      tags.appendChild(el('span', 'badge ' + (isCounting(c, now) ? 'badge-counting' : 'badge-expired'),
+        isCounting(c, now) ? '⏳ ' + hoursLeftText(c, now) : '1일 경과'));
+    }
+    if (c.date) tags.appendChild(el('span', 'camp-date', fmtRecordDate(c.date)));
+    if (c.example) tags.appendChild(el('span', 'badge badge-example', '예시'));
+    main.appendChild(tags);
+
+    main.appendChild(el('h4', 'record-title', (c.winTitle ? '🏆 ' : '') + campaignTitle(c)));
+
+    if (!c.winTitle && hasCounts(c)) {
+      const metrics = el('div', 'camp-metrics');
+      if (c.kind === 'wish') {
+        metrics.appendChild(metricEl('삭제', c.deletedCount));
+        metrics.appendChild(metricEl('잔여', c.remainingCount));
+      } else {
+        metrics.appendChild(metricEl('신청', c.appliedCount));
+        metrics.appendChild(metricEl('발표대기', c.pendingCount));
+        metrics.appendChild(metricEl('미당첨', c.failedCount));
+      }
+      main.appendChild(metrics);
+    }
+
+    if (c.note) main.appendChild(el('p', 'record-note', c.note));
+
+    if (c.winTitle) {
+      const actions = el('div', 'win-actions');
+      actions.appendChild(winButton(c, c.completed));
+      main.appendChild(actions);
+    }
+
+    card.appendChild(main);
+    return card;
+  }
+
   function renderCampaigns() {
+    const now = Date.now();
+    renderCampaignSummary(now);
     renderCampaignFilters();
+
     const list = $('campaignList');
     if (!list) return;
     list.textContent = '';
-    $('campCountChip').textContent = '총 ' + state.campaigns.length + '건';
+    $('campCountChip').textContent = '기록 ' + state.campaigns.length + '건 · 활성 ' + campaignActiveCount(now) + '건';
 
     const items = state.campaigns.filter(function (c) {
       return state.campaignFilter === '전체' || c.owner === state.campaignFilter;
     }).sort(function (a, b) {
-      const d = String(b.date || '').localeCompare(String(a.date || ''));
-      if (d !== 0) return d;
       return (Number(b.ts) || 0) - (Number(a.ts) || 0);
     });
 
     if (!items.length) {
       list.appendChild(el('div', 'empty-state',
         state.campaignFilter === '전체'
-          ? '아직 기록된 체험단·위시 삭제 결과가 없어요.\n아래 “새 체험단 · 위시 삭제 결과 추가”에서 첫 기록을 남겨 보세요.'
+          ? '아직 기록된 체험단 · 위시 삭제 보고가 없어요.\n아래 “새 위시 삭제 · 체험단 보고 추가”에서 첫 보고를 남겨 보세요.'
           : '‘' + state.campaignFilter + '’ 담당의 기록이 아직 없어요.'));
       return;
     }
 
-    items.forEach(function (c) {
-      const owner = AGENTS.find(function (a) { return a.name === c.owner; });
-      const card = el('article', 'campaign-card');
-
-      const av = el('div', 'camp-avatar' + (owner ? ' tone-' + owner.tone : ''));
-      if (owner) {
-        const img = el('img');
-        img.src = owner.img;
-        img.alt = owner.name;
-        img.loading = 'lazy';
-        av.appendChild(img);
-      } else {
-        av.style.background = 'linear-gradient(135deg,#e9dcff,#ffe3f0)';
-        av.style.display = 'grid';
-        av.style.placeItems = 'center';
-        av.style.fontWeight = '800';
-        av.style.color = '#6f52b5';
-        av.textContent = String(c.owner || '?').slice(0, 1);
-      }
-
-      const main = el('div', 'camp-main');
-      const tags = el('div', 'record-tags');
-      tags.appendChild(el('span', 'camp-owner', c.owner || '담당 미정'));
-      if (c.date) tags.appendChild(el('span', 'camp-date', fmtRecordDate(c.date)));
-      tags.appendChild(el('span', 'tag tag-channel', c.type || '체험단'));
-      tags.appendChild(el('span', 'badge ' + campStatusClass(c.status), c.status || '신청 완료'));
-      if (c.example) tags.appendChild(el('span', 'badge badge-example', '예시'));
-
-      main.appendChild(tags);
-      main.appendChild(el('h4', 'record-title', c.title || '(제목 없음)'));
-      if (c.note) main.appendChild(el('p', 'record-note', c.note));
-
-      card.appendChild(av);
-      card.appendChild(main);
-      list.appendChild(card);
-    });
+    items.forEach(function (c) { list.appendChild(buildCampaignCard(c, now)); });
   }
 
   /* ---------------------------------------------------------
@@ -1004,24 +1452,56 @@
           '※ status: 제작 예정 | 제작 중 | QA 진행 | 발행 완료 | 업로드 완료'
       },
       {
-        id: 'campaigns', title: '③ 체험단 · 위시 삭제 결과 추가 — POST',
+        id: 'campaign-wish', title: '③ 위시 삭제 보고 — POST',
         text: 'POST ' + base + '/office/campaigns.json\n' +
           'Content-Type: application/json\n\n' +
           '{\n' +
-          '  "owner": "뮤즈1",\n' +
-          '  "type": "카톡1 체험단",\n' +
-          '  "title": "체험단 이름",\n' +
-          '  "status": "신청 완료",\n' +
+          '  "kind": "wish",\n' +
+          '  "owner": "루비",\n' +
+          '  "ownerId": "ruby",\n' +
+          '  "type": "카톡2 위시 삭제",\n' +
+          '  "deletedCount": 12,\n' +
+          '  "remainingCount": 3,\n' +
           '  "date": "2026-12-18",\n' +
           '  "note": "",\n' +
           '  "ts": ' + Date.now() + '\n' +
           '}\n\n' +
-          '※ owner: 피클 | 루비 | 뮤즈1 | 뮤즈2\n' +
-          '※ type: 카톡1 체험단 | 카톡2 체험단 | 리뷰 플레이스 | 위시 삭제 | 블로그\n' +
-          '※ status: 신청 완료 | 선정 | 리뷰 작성 중 | 위시 삭제 완료'
+          '※ kind: wish | campaign / owner: 피클 | 루비 | 뮤즈1 | 뮤즈2 (ownerId는 pickle|ruby|muse1|muse2)\n' +
+          '※ 위시 삭제는 deletedCount(삭제) · remainingCount(잔여)를 보내면 돼요.'
       },
       {
-        id: 'agents', title: '④ AI 근무 상태 바꾸기 — PUT',
+        id: 'campaign-report', title: '④ 체험단 신청 · 당첨 보고 — POST',
+        text: 'POST ' + base + '/office/campaigns.json\n' +
+          'Content-Type: application/json\n\n' +
+          '{\n' +
+          '  "kind": "campaign",\n' +
+          '  "owner": "뮤즈1",\n' +
+          '  "ownerId": "muse1",\n' +
+          '  "type": "카톡1 체험단",\n' +
+          '  "appliedCount": 5,\n' +
+          '  "pendingCount": 3,\n' +
+          '  "failedCount": 2,\n' +
+          '  "winTitle": "OO카페 브런치 세트 2인",\n' +
+          '  "completed": false,\n' +
+          '  "date": "2026-12-18",\n' +
+          '  "ts": ' + Date.now() + '\n' +
+          '}\n\n' +
+          '※ 신청·발표대기·미당첨 갯수는 보고 시점(ts)부터 24시간만 집계돼요.\n' +
+          '※ 집계 종료 시각을 직접 정하려면 "countedUntil": <밀리초>를 같이 보내면 돼요.\n' +
+          '※ 당첨은 winTitle을 넣어 따로 한 건씩 보내면, 대표님이 ‘완료’를 누를 때까지 목록에 남아요.'
+      },
+      {
+        id: 'campaign-done', title: '⑤ 당첨 완료 처리 — PATCH',
+        text: 'PATCH ' + base + '/office/campaigns/{campaignId}.json\n' +
+          'Content-Type: application/json\n\n' +
+          '{\n' +
+          '  "completed": true\n' +
+          '}\n\n' +
+          '※ {campaignId}는 당첨 레코드의 키예요 (GET .../office/campaigns.json 에서 winTitle이 있는 항목).\n' +
+          '※ completed: false 로 되돌리면 다시 ‘미완료 당첨’으로 올라와요.'
+      },
+      {
+        id: 'agents', title: '⑥ AI 근무 상태 바꾸기 — PUT',
         text: 'PUT ' + base + '/office/agents/muse1/status.json\n' +
           'Content-Type: application/json\n\n' +
           '"working"\n\n' +
@@ -1029,7 +1509,7 @@
           '※ {databaseURL}/office/agents.json 로도 한 번에 바꿀 수 있어요.'
       },
       {
-        id: 'read', title: '⑤ 전체 읽기 — GET',
+        id: 'read', title: '⑦ 전체 읽기 — GET',
         text: 'GET ' + base + '/office/messages.json\n' +
           'GET ' + base + '/office/sns.json\n' +
           'GET ' + base + '/office/campaigns.json\n' +
@@ -1195,16 +1675,41 @@
     });
   }
 
+  function fillOwnerSelect() {
+    const node = $('campOwner');
+    if (!node) return;
+    node.textContent = '';
+    const roles = { '피클': '카톡1 위시 삭제', '루비': '카톡2 위시 삭제', '뮤즈1': '카톡1 체험단', '뮤즈2': '카톡2 체험단' };
+    CAMP_OWNERS.forEach(function (name) {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name + ' · ' + (roles[name] || '');
+      node.appendChild(opt);
+    });
+  }
+
+  function switchCampKindUI(kind) {
+    const k = kind === 'campaign' ? 'campaign' : 'wish';
+    const form = $('campaignForm');
+    if (form) form.dataset.kind = k;
+    if ($('campKind') && $('campKind').value !== k) $('campKind').value = k;
+  }
+
   function setupForms() {
     fillSelect('snsChannel', SNS_CHANNELS);
     fillSelect('snsStatus', SNS_STATUS);
-    fillSelect('campOwner', CAMP_OWNERS);
-    fillSelect('campType', CAMP_TYPES);
-    fillSelect('campStatus', CAMP_STATUS);
+    fillOwnerSelect();
+    switchCampKindUI('wish');
 
     const today = toLocalDateStr(new Date());
     if ($('snsDate') && !$('snsDate').value) $('snsDate').value = today;
     if ($('campDate') && !$('campDate').value) $('campDate').value = today;
+  }
+
+  function readIntInput(id) {
+    const node = $(id);
+    if (!node) return 0;
+    return toCount(String(node.value || '').replace(/[^0-9]/g, ''));
   }
 
   function bindEvents() {
@@ -1249,22 +1754,72 @@
       $('snsNote').value = '';
     });
 
-    // 체험단 기록 폼
+    // 체험단 · 위시 삭제 보고 폼
+    if ($('campKind')) {
+      $('campKind').addEventListener('change', function () { switchCampKindUI($('campKind').value); });
+    }
     $('campaignForm').addEventListener('submit', function (ev) {
       ev.preventDefault();
-      const title = $('campTitle').value.trim();
+      const kind = $('campKind').value === 'campaign' ? 'campaign' : 'wish';
+      const owner = $('campOwner').value || CAMP_OWNERS[0];
+      const channel = CAMP_CHANNEL[owner] || '카톡';
       const date = $('campDate').value || toLocalDateStr(new Date());
-      if (!title) { showToast('제목을 입력해 주세요'); return; }
-      addCampaign({
-        owner: $('campOwner').value,
-        type: $('campType').value,
-        title: title,
-        status: $('campStatus').value,
+      const note = $('campNote').value.trim();
+      const now = Date.now();
+
+      const base = {
+        owner: owner,
+        ownerId: CAMP_OWNER_ID[owner] || '',
+        kind: kind,
+        type: channel + (kind === 'wish' ? ' 위시 삭제' : ' 체험단'),
         date: date,
-        note: $('campNote').value.trim()
+        note: note,
+        ts: now,
+        example: false
+      };
+
+      const records = [];
+      if (kind === 'wish') {
+        const deleted = readIntInput('campDeleted');
+        const remaining = readIntInput('campRemaining');
+        if (!deleted && !remaining) { showToast('삭제 건수나 잔여 건수를 입력해 주세요'); return; }
+        records.push(Object.assign({}, base, {
+          deletedCount: deleted,
+          remainingCount: remaining,
+          title: '[' + channel + ' 위시 삭제] 삭제 ' + deleted + '건 · 잔여 ' + remaining + '건'
+        }));
+      } else {
+        const applied = readIntInput('campApplied');
+        const pending = readIntInput('campPending');
+        const failed = readIntInput('campFailed');
+        const wins = String($('campWin').value || '')
+          .split(/[\n,]/).map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 10);
+
+        if (!applied && !pending && !failed && !wins.length) {
+          showToast('신청 · 발표대기 · 미당첨 건수나 당첨 내용을 입력해 주세요');
+          return;
+        }
+        if (applied || pending || failed) {
+          records.push(Object.assign({}, base, {
+            appliedCount: applied,
+            pendingCount: pending,
+            failedCount: failed,
+            title: '[' + channel + ' 체험단] 신청 ' + applied + '건 · 발표대기 ' + pending + '건 · 미당첨 ' + failed + '건'
+          }));
+        }
+        wins.forEach(function (winTitle) {
+          records.push(Object.assign({}, base, {
+            winTitle: winTitle,
+            completed: false,
+            title: '🏆 ' + winTitle
+          }));
+        });
+      }
+
+      addCampaignReports(records);
+      ['campDeleted', 'campRemaining', 'campApplied', 'campPending', 'campFailed', 'campWin', 'campNote'].forEach(function (id) {
+        if ($(id)) $(id).value = '';
       });
-      $('campTitle').value = '';
-      $('campNote').value = '';
     });
 
     // Firebase 모달
@@ -1297,6 +1852,13 @@
 
     const tabFromHash = (location.hash || '').replace('#', '');
     if (['chat', 'office', 'campaign'].indexOf(tabFromHash) !== -1) state.activeTab = tabFromHash;
+
+    // 1일 카운팅 남은 시간이 자동으로 줄어들도록 주기적으로 다시 그리기
+    setInterval(function () {
+      if (state.activeTab === 'campaign') renderCampaigns();
+      renderStats();
+      renderTabsCounts();
+    }, 60000);
 
     const cfg = registerConfiguredFirebase();
     if (cfg) {
