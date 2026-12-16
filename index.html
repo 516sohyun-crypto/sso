@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>쏘님 비서실 · SSONIM AI OFFICE</title>
   <meta name="description" content="피클 3명 · 뮤즈 2명이 함께 일하는 실시간 AI 비서실" />
-  <meta name="theme-color" content="#f6ecff" />
+  <meta name="theme-color" content="#fff7f1" />
   <link rel="icon" type="image/png" href="assets/characters/office-logo.png" />
   <link rel="apple-touch-icon" href="assets/characters/office-logo.png" />
-  <link rel="stylesheet" href="styles.css?v=20261216c" />
+  <link rel="stylesheet" href="styles.css?v=20261216d" />
 </head>
 <body>
   <div class="bg-orbs" aria-hidden="true">
@@ -21,6 +21,14 @@
   <main class="app">
     <!-- ============ 헤더 ============ -->
     <header class="glass hero">
+      <div class="hero-deco" aria-hidden="true">
+        <span class="deco sparkle s1">✦</span>
+        <span class="deco sparkle s2">✧</span>
+        <span class="deco heart s3">♡</span>
+        <span class="deco star s4">★</span>
+        <span class="deco cloud s5">☁</span>
+        <span class="deco heart s6">♡</span>
+      </div>
       <div class="hero-top">
         <div class="brand">
           <div class="brand-logo">
@@ -39,7 +47,7 @@
       <div class="hero-badges">
         <span class="work-badge" id="workBadge">
           <span class="dot dot-working" aria-hidden="true"></span>
-          <span id="workBadgeText">근무 중 5명 · 대표 쏘님 + AI 비서실</span>
+          <span id="workBadgeText">일하는 중 5명 · 대표 쏘님 + AI 비서실</span>
         </span>
         <span class="mode-pill" id="modePill">미리보기 모드</span>
       </div>
@@ -49,12 +57,15 @@
     <section class="glass panel status-panel" aria-labelledby="statusTitle">
       <div class="panel-head">
         <h2 id="statusTitle">AI 비서 5명이 사무실에 있어요</h2>
-        <span class="soft-chip">실시간 현황판</span>
+        <div class="panel-chips">
+          <span class="soft-chip cycle-chip" id="cycleChip">🌅 아침 6시 기준</span>
+          <span class="soft-chip soft-chip-live">실시간 현황판</span>
+        </div>
       </div>
 
       <div class="stats" role="list">
         <div class="stat-card" role="listitem">
-          <strong class="stat-value" id="statWorking">5/5</strong>
+          <strong class="stat-value" id="statWorking">–</strong>
           <span class="stat-label">일하는 중</span>
         </div>
         <div class="stat-card" role="listitem">
@@ -72,7 +83,7 @@
       </div>
 
       <div class="agents" id="agentCards" aria-live="polite"></div>
-      <p class="tiny-hint">상태 배지를 누르면 각 AI의 근무 상태를 바꿀 수 있어요 (일하는 중 → 휴식 중 → 오늘 마무리).</p>
+      <p class="tiny-hint" id="agentHint">매일 아침 6시 기준 · 보고를 올리면 자동으로 휴식 중으로 바뀌어요</p>
     </section>
 
     <!-- ============ 탭 ============ -->
@@ -283,6 +294,6 @@
   <script src="firebase-config.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
-  <script src="app.js?v=20261216c"></script>
+  <script src="app.js?v=20261216d"></script>
 </body>
 </html>

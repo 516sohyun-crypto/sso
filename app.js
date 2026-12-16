@@ -27,11 +27,14 @@
   const OWNER = { id: 'owner', name: '대표(쏘님)', role: '대표 · 쏘님', tone: 'owner' };
   const SPEAKERS = [OWNER].concat(AGENTS);
 
-  const AGENT_STATUS = {
-    working: { label: '일하는 중', next: 'break' },
-    break: { label: '휴식 중', next: 'done' },
-    done: { label: '오늘 마무리', next: 'working' }
+  // 근무 상태는 '매일 아침 6시(한국 시간) 기준'으로 자동 판정한다 (클릭해서 바꾸지 않음)
+  const AUTO_STATUS = {
+    working: { label: '일하는 중' },
+    break: { label: '휴식 중' }
   };
+  const CYCLE_HOUR = 6;                        // Asia/Seoul 기준 아침 6시
+  const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+  const DAY_MS = 24 * 60 * 60 * 1000;
 
   const SNS_CHANNELS = ['블로그', '네이버 블로그', '인스타 릴스', '인스타 카드뉴스', '유튜브 쇼츠', '기타'];
   const SNS_STATUS = ['제작 예정', '제작 중', 'QA 진행', '발행 완료', '업로드 완료'];
@@ -59,7 +62,8 @@
     messages: [],
     sns: [],
     campaigns: [],
-    agents: { pickle: 'working', ruby: 'working', sapphire: 'working', muse1: 'working', muse2: 'working' },
+    agents: {},               // 단체채팅방 메시지로 자동 계산 (working | break)
+    cycleStart: 0,            // 가장 최근에 지난 아침 6시 (한국 시간)
     activeTab: 'chat',
     campaignFilter: '전체',
     speaker: 'owner'
@@ -135,6 +139,31 @@
     const d = parseDateStr(dateStr);
     if (!d) return String(dateStr || '');
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '(' + WEEKDAYS[d.getDay()] + ')';
+  }
+
+  /* --- 근무 사이클(매일 아침 6시 · 한국 시간) --- */
+  function kstParts(ms) {
+    // UTC 필드를 그대로 읽으면 한국 시간이 된다
+    const d = new Date(Number(ms) + KST_OFFSET_MS);
+    return {
+      y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate(),
+      h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds(),
+      w: d.getUTCDay()
+    };
+  }
+
+  // 가장 최근에 지난 '아침 6시'(한국 시간) 시각
+  function cycleStartAt(nowMs) {
+    const now = Number(nowMs) || Date.now();
+    const p = kstParts(now);
+    let start = Date.UTC(p.y, p.m, p.d, CYCLE_HOUR, 0, 0) - KST_OFFSET_MS;
+    if (start > now) start -= DAY_MS;
+    return start;
+  }
+
+  function fmtCycleLabel(ms) {
+    const p = kstParts(ms);
+    return (p.m + 1) + '/' + p.d + ' ' + pad2(p.h) + ':' + pad2(p.mi);
   }
 
   /* --- 체험단 레코드 유틸 (위시 삭제 / 체험단 보고 / 당첨) --- */
@@ -376,10 +405,6 @@
     ];
   }
 
-  function seedAgents() {
-    return { pickle: 'working', ruby: 'working', sapphire: 'working', muse1: 'working', muse2: 'working' };
-  }
-
   /* ---------------------------------------------------------
      5. 미리보기 모드 (localStorage)
      --------------------------------------------------------- */
@@ -389,8 +414,7 @@
       localStorage.setItem(LS_KEY, JSON.stringify({
         messages: state.messages,
         sns: state.sns,
-        campaigns: state.campaigns,
-        agents: state.agents
+        campaigns: state.campaigns
       }));
     } catch (e) { /* 저장 공간을 못 쓰는 환경이면 메모리 상태만 유지 */ }
   }
@@ -405,21 +429,13 @@
       state.campaigns = Array.isArray(saved.campaigns)
         ? saved.campaigns.map(normalizeCampaignRecord)
         : seedCampaigns().map(normalizeCampaignRecord);
-      const base = seedAgents();
-      if (saved.agents && typeof saved.agents === 'object') {
-        AGENTS.forEach(function (a) {
-          const v = saved.agents[a.id];
-          if (AGENT_STATUS[v]) base[a.id] = v;
-        });
-      }
-      state.agents = base;
     } else {
       state.messages = seedMessages();
       state.sns = seedSns();
       state.campaigns = seedCampaigns().map(normalizeCampaignRecord);
-      state.agents = seedAgents();
       previewSave();
     }
+    refreshAgentStatuses();
   }
 
   async function enterPreviewMode() {
@@ -456,35 +472,79 @@
     return out;
   }
 
-  function normalizeMessage(m) {
-    const id = m.id || uid('m');
-    let ts;
-    if (Number(m.ts) > 0) {
-      ts = normalizeTs(m.ts);
-    } else if (messageTsCache[id]) {
-      ts = messageTsCache[id];
-    } else {
-      ts = Date.now();
-      messageTsCache[id] = ts;
+  // ts가 없는 메시지(다른 AI가 ts 없이 보낸 경우)도 순서를 지키며 시각을 정해 둔다
+  function normalizeMessages(rawList) {
+    const items = (rawList || []).map(function (m) {
+      const id = m.id || uid('m');
+      let ts = 0;
+      if (Number(m.ts) > 0) ts = normalizeTs(m.ts);
+      else if (messageTsCache[id]) ts = messageTsCache[id];
+      return {
+        id: id,
+        speaker: m.speaker || '',
+        name: m.name || '',
+        role: m.role || '',
+        text: String(m.text !== undefined ? m.text : (m.message || '')).trim(),
+        ts: ts
+      };
+    });
+
+    // ts가 없으면 가까운 옆 메시지 시각으로 보정 (없을 때만 현재 시각)
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].ts) continue;
+      let near = 0;
+      for (let j = i + 1; j < items.length && !near; j++) near = items[j].ts || 0;
+      for (let j = i - 1; j >= 0 && !near; j--) near = items[j].ts || 0;
+      items[i].ts = near || Date.now();
+      messageTsCache[items[i].id] = items[i].ts;
     }
-    const text = String(m.text !== undefined ? m.text : (m.message || '')).trim();
-    return {
-      id: id,
-      speaker: m.speaker || '',
-      name: m.name || '',
-      role: m.role || '',
-      text: text,
-      ts: ts
-    };
+
+    return items.filter(function (m) { return m.text; });
+  }
+
+  /* --- 자동 근무 상태: cycleStart(아침 6시) 이후 보고가 있으면 '휴식 중' --- */
+  function reportedSince(startMs) {
+    const seen = {};
+    state.messages.forEach(function (m) {
+      if (!AGENT_MAP[m.speaker]) return;              // 대표(owner)·외부 화자는 제외
+      if (Number(m.ts) >= startMs) seen[m.speaker] = true;
+    });
+    return seen;
+  }
+
+  function lastReportAt(agentId, startMs) {
+    let last = 0;
+    state.messages.forEach(function (m) {
+      if (m.speaker !== agentId) return;
+      const ts = Number(m.ts) || 0;
+      if (ts >= startMs && ts > last) last = ts;
+    });
+    return last;
+  }
+
+  function computeStatuses(nowMs) {
+    const start = cycleStartAt(nowMs);
+    const seen = reportedSince(start);
+    const out = {};
+    AGENTS.forEach(function (a) { out[a.id] = seen[a.id] ? 'break' : 'working'; });
+    return out;
+  }
+
+  function refreshAgentStatuses(nowMs) {
+    state.cycleStart = cycleStartAt(nowMs);
+    state.agents = computeStatuses(nowMs);
+    renderAgents();
+    renderStats();
+    renderHeader();
   }
 
   function bindLiveListeners() {
     liveSeedTried = { sns: false, campaigns: false };
 
     db.ref('office/messages').on('value', function (snap) {
-      state.messages = snapToArray(snap.val()).map(normalizeMessage).filter(function (m) { return m.text; });
+      state.messages = normalizeMessages(snapToArray(snap.val()));
       renderMessages();
-      renderStats();
+      refreshAgentStatuses();
       renderTabsCounts();
     });
 
@@ -530,18 +590,9 @@
       renderCampaigns(); renderStats(); renderTabsCounts();
     });
 
-    db.ref('office/agents').on('value', function (snap) {
-      const val = snap.val() || {};
-      const next = seedAgents();
-      AGENTS.forEach(function (a) {
-        const raw = val[a.id];
-        const s = (raw && typeof raw === 'object') ? raw.status : raw;
-        if (AGENT_STATUS[s]) next[a.id] = s;
-      });
-      state.agents = next;
-      renderAgents();
-      renderStats();
-      renderHeader();
+    // 근무 상태는 더 이상 저장값을 읽지 않는다 (매일 아침 6시 기준 자동 계산)
+    db.ref('office/agents').on('value', function () {
+      refreshAgentStatuses();
     });
   }
 
@@ -569,7 +620,7 @@
     db = database;
     state.mode = 'live';
     state.databaseURL = cfg.databaseURL;
-    state.agents = seedAgents();
+    state.agents = {};
     state.messages = [];
     state.sns = [];
     state.campaigns = [];
@@ -682,25 +733,12 @@
     }
   }
 
-  function setAgentStatus(agentId, next) {
-    if (!AGENT_STATUS[next]) return;
-    if (state.mode === 'live' && db) {
-      db.ref('office/agents/' + agentId + '/status').set(next).catch(function (err) {
-        showToast('상태를 저장하지 못했어요: ' + friendlyError(err));
-      });
-    } else {
-      state.agents[agentId] = next;
-      previewSave();
-      renderAgents();
-      renderStats();
-      renderHeader();
-    }
-  }
-
   /* ---------------------------------------------------------
      8. 렌더링
      --------------------------------------------------------- */
-  function renderAll() {
+  function renderAll(nowMs) {
+    state.cycleStart = cycleStartAt(nowMs);
+    state.agents = computeStatuses(nowMs);
     renderHeader();
     renderAgents();
     renderStats();
@@ -709,15 +747,23 @@
     renderSns();
     renderCampaigns();
     renderSpeakerChips();
+    renderCycleChip();
     switchTab(state.activeTab);
   }
 
   function workingCount() {
-    return AGENTS.filter(function (a) { return (state.agents[a.id] || 'working') === 'working'; }).length;
+    return AGENTS.filter(function (a) { return state.agents[a.id] !== 'break'; }).length;
   }
 
+  function restingCount() { return AGENTS.length - workingCount(); }
+
   function renderHeader() {
-    $('workBadgeText').textContent = '근무 중 ' + workingCount() + '명 · 대표 쏘님 + AI 비서실';
+    $('workBadgeText').textContent = '일하는 중 ' + workingCount() + '명 · 대표 쏘님 + AI 비서실';
+    const dot = document.querySelector('#workBadge .dot');
+    if (dot) {
+      dot.classList.toggle('dot-working', workingCount() > 0);
+      dot.classList.toggle('dot-rest', workingCount() === 0);
+    }
     const pill = $('modePill');
     if (state.mode === 'live') {
       pill.textContent = '실시간 연결됨';
@@ -750,14 +796,31 @@
     $('tabCountCamp').textContent = String(campaignActiveCount());
   }
 
+  function renderCycleChip() {
+    const chip = $('cycleChip');
+    if (!chip) return;
+    const start = state.cycleStart || cycleStartAt();
+    chip.textContent = '🌅 ' + fmtCycleLabel(start) + ' 기준';
+    chip.title = '한국 시간 기준 가장 최근에 지난 아침 6시예요. 이 시각 이후 보고를 올린 AI는 자동으로 ‘휴식 중’이 돼요. (' +
+      fmtCycleLabel(start + DAY_MS) + '에 다시 전환)';
+    const hint = $('agentHint');
+    if (hint) {
+      hint.textContent = restingCount() === AGENTS.length
+        ? '매일 아침 6시 기준 · 오늘은 5명 모두 보고를 마쳤어요 🌙 내일 아침 6시에 다시 ‘일하는 중’으로 바뀌어요'
+        : '매일 아침 6시 기준 · 보고를 올리면 자동으로 휴식 중으로 바뀌어요';
+    }
+  }
+
   function renderAgents() {
     const wrap = $('agentCards');
     wrap.textContent = '';
+    const start = state.cycleStart || cycleStartAt();
     AGENTS.forEach(function (agent) {
-      const statusKey = AGENT_STATUS[state.agents[agent.id]] ? state.agents[agent.id] : 'working';
-      const st = AGENT_STATUS[statusKey];
+      const statusKey = state.agents[agent.id] === 'break' ? 'break' : 'working';
+      const label = AUTO_STATUS[statusKey].label;
+      const lastAt = lastReportAt(agent.id, start);
 
-      const card = el('div', 'agent-card tone-' + agent.tone);
+      const card = el('div', 'agent-card tone-' + agent.tone + ' is-' + statusKey);
 
       const avWrap = el('div', 'agent-avatar-wrap');
       const img = el('img', 'agent-avatar');
@@ -766,19 +829,23 @@
       img.width = 78; img.height = 78;
       img.loading = 'lazy';
       avWrap.appendChild(img);
+      if (statusKey === 'break') avWrap.appendChild(el('span', 'rest-mark', '💤'));
 
       card.appendChild(avWrap);
       card.appendChild(el('div', 'agent-name', agent.name));
       card.appendChild(el('div', 'agent-role', agent.role));
 
-      const btn = el('button', 'status-badge status-' + statusKey);
-      btn.type = 'button';
-      btn.title = '눌러서 근무 상태 바꾸기';
-      btn.setAttribute('aria-label', agent.name + ' 근무 상태: ' + st.label + ' · 눌러서 변경');
-      btn.appendChild(el('span', 'dot'));
-      btn.appendChild(document.createTextNode(st.label));
-      btn.addEventListener('click', function () { setAgentStatus(agent.id, st.next); });
-      card.appendChild(btn);
+      // 상태 배지는 보여주기만 해요 (클릭 전환 없음 · 아침 6시 기준 자동 판정)
+      const badge = el('span', 'status-badge status-' + statusKey);
+      badge.title = statusKey === 'break'
+        ? '아침 6시 이후 ' + fmtTime(lastAt) + '에 보고를 올려서 휴식 중이에요'
+        : '아직 오늘 보고 전이라 일하는 중이에요';
+      badge.setAttribute('aria-label', agent.name + ' 상태: ' + label + ' (매일 아침 6시 기준 자동)');
+      badge.appendChild(el('span', 'dot'));
+      badge.appendChild(document.createTextNode(label));
+      card.appendChild(badge);
+
+      card.appendChild(el('div', 'agent-report', lastAt ? '오늘 ' + fmtTime(lastAt) + ' 보고 ✓' : '아직 보고 전'));
 
       wrap.appendChild(card);
     });
@@ -945,6 +1012,36 @@
     return '[' + ch + ' 체험단] 신청 ' + r.appliedCount + '건 · 발표대기 ' + r.pendingCount + '건 · 미당첨 ' + r.failedCount + '건';
   }
 
+  /* --- 체험단 사이트(채널) 배지 — type별로 색을 고정해 알록달록 --- */
+  const SITE_TONES = ['site-1', 'site-2', 'site-3', 'site-4', 'site-5', 'site-6', 'site-7', 'site-8'];
+  const SITE_TONE_FIX = {
+    '스타일씨': 'site-1',
+    '택배의여왕': 'site-2',
+    '리뷰플레이스': 'site-3',
+    '카톡1 체험단': 'site-4',
+    '카톡2 체험단': 'site-5',
+    '카톡1 위시 삭제': 'site-6',
+    '카톡2 위시 삭제': 'site-7'
+  };
+
+  function siteTone(type) {
+    const key = String(type || '').trim();
+    if (SITE_TONE_FIX[key]) return SITE_TONE_FIX[key];
+    let h = 0;
+    for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 9973;
+    return SITE_TONES[h % SITE_TONES.length];
+  }
+
+  function siteBadgeEl(type) {
+    const label = String(type || '').trim();
+    if (!label) return null;
+    const badge = el('span', 'site-badge ' + siteTone(label));
+    badge.appendChild(el('span', 'site-spark', '✦'));
+    badge.appendChild(document.createTextNode(label));
+    badge.title = '체험단 사이트 · ' + label;
+    return badge;
+  }
+
   function ownerAvatarEl(name, extraClass) {
     const owner = AGENTS.find(function (a) { return a.name === name; });
     const av = el('div', 'camp-avatar' + (owner ? ' tone-' + owner.tone : '') + (extraClass ? ' ' + extraClass : ''));
@@ -1045,7 +1142,11 @@
     item.appendChild(ownerAvatarEl(rec.owner, 'win-avatar'));
 
     const info = el('div', 'win-info');
-    info.appendChild(el('strong', 'win-title', rec.winTitle));
+    const top = el('div', 'win-top');
+    const site = siteBadgeEl(rec.type);
+    if (site) top.appendChild(site);
+    top.appendChild(el('strong', 'win-title', rec.winTitle));
+    info.appendChild(top);
     const meta = el('div', 'win-meta');
     meta.appendChild(el('span', '', rec.owner + ' · ' + fmtRecordDate(rec.date)));
     if (done && rec.completedAt) meta.appendChild(el('span', 'win-done-at', fmtTime(rec.completedAt) + ' 완료'));
@@ -1245,7 +1346,7 @@
     const main = el('div', 'camp-main');
     const tags = el('div', 'record-tags');
     tags.appendChild(el('span', 'camp-owner', c.owner || '담당 미정'));
-    tags.appendChild(el('span', 'tag tag-channel', c.type || (c.kind === 'wish' ? '위시 삭제' : '체험단')));
+    if (!c.winTitle) tags.appendChild(el('span', 'tag tag-channel', c.type || (c.kind === 'wish' ? '위시 삭제' : '체험단')));
     if (c.winTitle) {
       tags.appendChild(el('span', 'badge badge-win', '🏆 당첨'));
       if (c.completed) tags.appendChild(el('span', 'badge badge-done', '완료됨'));
@@ -1257,7 +1358,15 @@
     if (c.example) tags.appendChild(el('span', 'badge badge-example', '예시'));
     main.appendChild(tags);
 
-    main.appendChild(el('h4', 'record-title', campaignTitle(c)));
+    if (c.winTitle) {
+      const top = el('div', 'win-top');
+      const site = siteBadgeEl(c.type);
+      if (site) top.appendChild(site);
+      top.appendChild(el('h4', 'record-title', campaignTitle(c)));
+      main.appendChild(top);
+    } else {
+      main.appendChild(el('h4', 'record-title', campaignTitle(c)));
+    }
 
     if (!c.winTitle && hasCounts(c)) {
       const metrics = el('div', 'camp-metrics');
@@ -1466,7 +1575,7 @@
           '  "ts": ' + Date.now() + '\n' +
           '}\n\n' +
           '※ speaker: pickle | ruby | sapphire | muse1 | muse2 | owner  (name·role은 생략해도 화면에 자동 표시)\n' +
-          '※ ts는 밀리초(선택). 생략하면 서버 수신 시각으로 표시돼요.'
+          '※ ts(밀리초)를 꼭 넣어 주세요. 근무 상태가 ts를 기준(매일 아침 6시 이후 보고 여부)으로 자동 판정돼요.'
       },
       {
         id: 'sns', title: '② 오피스방 SNS 기록 추가 — POST',
@@ -1532,12 +1641,18 @@
           '※ completed: false 로 되돌리면 다시 ‘미완료 당첨’으로 올라와요.'
       },
       {
-        id: 'agents', title: '⑥ AI 근무 상태 바꾸기 — PUT',
-        text: 'PUT ' + base + '/office/agents/muse1/status.json\n' +
+        id: 'agents', title: '⑥ AI 근무 상태는 자동이에요 — PUT',
+        text: 'AI 근무 상태는 화면이 직접 바꾸지 않아요.\n' +
+          '한국 시간 기준 가장 최근에 지난 아침 6시 이후에 office/messages 에 메시지(ts 포함)를 1건 이상 올린 AI는 ‘휴식 중’,\n' +
+          '아직 올리지 않은 AI는 ‘일하는 중’으로 자동 표시돼요.\n\n' +
+          '따로 저장할 값은 없고, 보고를 올릴 때 아래처럼 ts를 꼭 넣어 주면 돼요.\n\n' +
+          'POST ' + base + '/office/messages.json\n' +
           'Content-Type: application/json\n\n' +
-          '"working"\n\n' +
-          '※ working(일하는 중) | break(휴식 중) | done(오늘 마무리)\n' +
-          '※ {databaseURL}/office/agents.json 로도 한 번에 바꿀 수 있어요.'
+          '{\n' +
+          '  "speaker": "muse1",\n' +
+          '  "text": "[카톡1 체험단] 오늘 보고 완료",\n' +
+          '  "ts": ' + Date.now() + '\n' +
+          '}'
       },
       {
         id: 'read', title: '⑦ 전체 읽기 — GET',
@@ -1885,10 +2000,14 @@
     if (['chat', 'office', 'campaign'].indexOf(tabFromHash) !== -1) state.activeTab = tabFromHash;
 
     // 1일 카운팅 남은 시간이 자동으로 줄어들도록 주기적으로 다시 그리기
+    // (아침 6시가 지나면 자동 상태도 함께 다시 계산한다)
     setInterval(function () {
       if (state.activeTab === 'campaign') renderCampaigns();
       renderStats();
       renderTabsCounts();
+      const nextStart = cycleStartAt();
+      if (nextStart !== state.cycleStart) refreshAgentStatuses();
+      else renderCycleChip();
     }, 60000);
 
     const cfg = registerConfiguredFirebase();
