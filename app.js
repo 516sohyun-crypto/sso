@@ -961,11 +961,36 @@
     return av;
   }
 
-  function latestActive(now, owner, kind) {
-    const list = state.campaigns.filter(function (c) {
-      return c.owner === owner && c.kind === kind && isCounting(c, now);
-    }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
-    return list[0] || null;
+  // 담당자 × 종류(위시/체험단) 안에서 채널(type)별로 가장 최근 보고만 살리고,
+  // 24시간 이내 보고들의 숫자를 합쳐 보여줌 (한 사람이 여러 채널을 보고해도 다 반영)
+  function activeReports(now, owner, kind) {
+    const byType = {};
+    state.campaigns.forEach(function (c) {
+      if (c.owner !== owner || c.kind !== kind || !isCounting(c, now)) return;
+      const key = c.type || '-';
+      if (!byType[key] || (byType[key].ts || 0) < (c.ts || 0)) byType[key] = c;
+    });
+    return Object.keys(byType).map(function (k) { return byType[k]; });
+  }
+
+  function activeTotals(now, owner, kind) {
+    const list = activeReports(now, owner, kind);
+    if (!list.length) return null;
+    const t = {
+      count: list.length, channels: [], until: Number.MAX_SAFE_INTEGER,
+      deleted: 0, remaining: 0, applied: 0, pending: 0, failed: 0, example: false
+    };
+    list.forEach(function (r) {
+      t.channels.push(r.type || '');
+      t.deleted += r.deletedCount;
+      t.remaining += r.remainingCount;
+      t.applied += r.appliedCount;
+      t.pending += r.pendingCount;
+      t.failed += r.failedCount;
+      t.until = Math.min(t.until, countEndsAt(r));
+      if (r.example) t.example = true;
+    });
+    return t;
   }
 
   function campaignRows(now) {
@@ -973,8 +998,8 @@
       return {
         name: name,
         channel: CAMP_CHANNEL[name] || '',
-        wish: latestActive(now, name, 'wish'),
-        camp: latestActive(now, name, 'campaign')
+        wish: activeTotals(now, name, 'wish'),
+        camp: activeTotals(now, name, 'campaign')
       };
     });
   }
@@ -992,7 +1017,7 @@
     const t = now || Date.now();
     let activeOwners = 0;
     CAMP_OWNERS.forEach(function (name) {
-      if (latestActive(t, name, 'wish') || latestActive(t, name, 'campaign')) activeOwners++;
+      if (activeTotals(t, name, 'wish') || activeTotals(t, name, 'campaign')) activeOwners++;
     });
     return activeOwners + openWins().length;
   }
@@ -1057,15 +1082,17 @@
       const ownerCell = el('span', 'sum-owner');
       ownerCell.appendChild(el('b', '', row.name));
       ownerCell.appendChild(el('em', '', row.channel));
+      if (r && r.count > 1) ownerCell.appendChild(el('em', 'sum-multi', r.count + '채널'));
       line.appendChild(ownerCell);
 
       if (r) {
-        deleted += r.deletedCount;
-        remaining += r.remainingCount;
+        deleted += r.deleted;
+        remaining += r.remaining;
         if (r.example) hasExample = true;
-        line.appendChild(el('span', 'sum-num strong', String(r.deletedCount)));
-        line.appendChild(el('span', 'sum-num strong', String(r.remainingCount)));
-        line.appendChild(el('span', 'sum-state on', hoursLeftText(r, now)));
+        line.title = r.channels.join(' · ');
+        line.appendChild(el('span', 'sum-num strong', String(r.deleted)));
+        line.appendChild(el('span', 'sum-num strong', String(r.remaining)));
+        line.appendChild(el('span', 'sum-state on', hoursLeftText({ countedUntil: r.until }, now)));
       } else {
         line.appendChild(el('span', 'sum-num', '–'));
         line.appendChild(el('span', 'sum-num', '–'));
@@ -1095,9 +1122,9 @@
     let hasExample = false;
     rows.forEach(function (row) {
       if (!row.camp) return;
-      applied += row.camp.appliedCount;
-      pending += row.camp.pendingCount;
-      failed += row.camp.failedCount;
+      applied += row.camp.applied;
+      pending += row.camp.pending;
+      failed += row.camp.failed;
       if (row.camp.example) hasExample = true;
     });
 
@@ -1134,12 +1161,14 @@
       const ownerCell = el('span', 'sum-owner');
       ownerCell.appendChild(el('b', '', row.name));
       ownerCell.appendChild(el('em', '', row.channel));
+      if (r && r.count > 1) ownerCell.appendChild(el('em', 'sum-multi', r.count + '채널'));
       line.appendChild(ownerCell);
       if (r) {
-        line.appendChild(el('span', 'sum-num strong', String(r.appliedCount)));
-        line.appendChild(el('span', 'sum-num strong', String(r.pendingCount)));
-        line.appendChild(el('span', 'sum-num strong', String(r.failedCount)));
-        line.appendChild(el('span', 'sum-state on', hoursLeftText(r, now)));
+        line.title = r.channels.join(' · ');
+        line.appendChild(el('span', 'sum-num strong', String(r.applied)));
+        line.appendChild(el('span', 'sum-num strong', String(r.pending)));
+        line.appendChild(el('span', 'sum-num strong', String(r.failed)));
+        line.appendChild(el('span', 'sum-state on', hoursLeftText({ countedUntil: r.until }, now)));
       } else {
         line.appendChild(el('span', 'sum-num', '–'));
         line.appendChild(el('span', 'sum-num', '–'));

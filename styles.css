@@ -1065,3 +1065,4 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+.sum-multi { color: #a991d6 !important; font-size: 10px !important; }
