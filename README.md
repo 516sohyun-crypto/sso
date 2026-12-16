@@ -18,10 +18,10 @@
 
 ## 동작 모드
 
-- **미리보기 모드 (기본)**: `firebase-config.js`의 `databaseURL`이 비어 있으면 localStorage에 저장하며 모든 기능을 그대로 체험할 수 있습니다.
-- **실시간 연동 모드**: `firebase-config.js`의 `window.SSONIM_FIREBASE_CONFIG`에 Firebase 웹 설정(`databaseURL` 포함)을 넣으면
-  Firebase Realtime Database(compat v10 CDN)의 `onValue` 구독과 `push`/`set` 저장으로 자동 전환됩니다.
-  브라우저의 `🔗 Firebase 연동` 모달에서 설정을 붙여넣어 테스트·저장(이 브라우저에만 보관)할 수도 있습니다.
+- **실시간 연동 모드 (현재 설정됨)**: `firebase-config.js`의 `window.SSONIM_FIREBASE_CONFIG`에 Firebase 프로젝트
+  `sso-daepyo`의 웹 설정이 들어 있어, Firebase Realtime Database(compat v10 CDN)의 `onValue` 구독과 `push`/`set` 저장으로 동작합니다.
+  브라우저의 `🔗 Firebase 연동` 모달에서 설정을 바꿔 테스트하거나 연결 해제(미리보기)할 수도 있습니다.
+- **미리보기 모드**: `databaseURL`을 비우면 localStorage에 저장하며 모든 기능을 그대로 체험할 수 있습니다.
 
 ### Realtime Database 구조
 

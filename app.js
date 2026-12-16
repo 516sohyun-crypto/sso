@@ -538,6 +538,12 @@
     }
     const btn = $('firebaseBtn');
     btn.classList.toggle('connected', state.mode === 'live');
+    const note = $('footerNote');
+    if (note) {
+      note.textContent = state.mode === 'live'
+        ? 'Firebase Realtime Database에 실시간으로 연결돼 있어요. 모든 기기에서 같은 대화와 기록을 함께 봐요.'
+        : '미리보기 데이터는 이 브라우저(localStorage)에만 저장돼요. Firebase를 연결하면 모든 기기에서 실시간으로 함께 봐요.';
+    }
   }
 
   function renderStats() {
