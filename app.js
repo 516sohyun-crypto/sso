@@ -68,6 +68,7 @@
   let toastTimer = null;
   let liveSeedTried = { sns: false, campaigns: false };
   let apiTexts = {};
+  const messageTsCache = {};
 
   /* ---------------------------------------------------------
      3. 유틸
@@ -286,7 +287,6 @@
     state.databaseURL = '';
     loadPreviewState();
     renderAll();
-    updateModeUI();
   }
 
   /* ---------------------------------------------------------
@@ -313,10 +313,19 @@
   }
 
   function normalizeMessage(m) {
-    const ts = normalizeTs(m.ts);
+    const id = m.id || uid('m');
+    let ts;
+    if (Number(m.ts) > 0) {
+      ts = normalizeTs(m.ts);
+    } else if (messageTsCache[id]) {
+      ts = messageTsCache[id];
+    } else {
+      ts = Date.now();
+      messageTsCache[id] = ts;
+    }
     const text = String(m.text !== undefined ? m.text : (m.message || '')).trim();
     return {
-      id: m.id || uid('m'),
+      id: id,
       speaker: m.speaker || '',
       name: m.name || '',
       role: m.role || '',
@@ -391,6 +400,7 @@
       state.agents = next;
       renderAgents();
       renderStats();
+      renderHeader();
     });
   }
 
@@ -424,7 +434,6 @@
     state.campaigns = [];
     bindLiveListeners();
     renderAll();
-    updateModeUI();
     return true;
   }
 
@@ -494,7 +503,7 @@
       previewSave();
       renderAgents();
       renderStats();
-      updateModeUI();
+      renderHeader();
     }
   }
 
@@ -510,7 +519,6 @@
     renderSns();
     renderCampaigns();
     renderSpeakerChips();
-    updateModeUI();
     switchTab(state.activeTab);
   }
 
