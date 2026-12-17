@@ -9,16 +9,17 @@
   /* ---------------------------------------------------------
      1. 상수 · 기본 데이터
      --------------------------------------------------------- */
+  // 2026-12-18 겨울 캐릭터 5종(512×512 JPG)으로 교체 — 현황판 카드 · 채팅 말풍선 · 체험단 카드 · 화자/필터 칩에 함께 쓴다
   const AGENTS = [
-    { id: 'pickle', name: '피클', img: 'assets/characters/pickle.png', tone: 'mint',
+    { id: 'pickle', name: '피클', img: 'assets/characters/pickle-winter.jpg', tone: 'mint',
       role: '팀장 · 카톡1 위시 삭제 · 개인 비서' },
-    { id: 'ruby', name: '루비', img: 'assets/characters/ruby.png', tone: 'coral',
+    { id: 'ruby', name: '루비', img: 'assets/characters/ruby-winter.jpg', tone: 'coral',
       role: 'SNS 제작 담당 · 카톡2 위시 삭제' },
-    { id: 'sapphire', name: '사파이어', img: 'assets/characters/sapphire.png', tone: 'lavender',
+    { id: 'sapphire', name: '사파이어', img: 'assets/characters/sapphire-winter.jpg', tone: 'lavender',
       role: 'SNS 제작 담당' },
-    { id: 'muse1', name: '뮤즈1', img: 'assets/characters/muse1.png', tone: 'peach',
+    { id: 'muse1', name: '뮤즈1', img: 'assets/characters/muse1-winter.jpg', tone: 'peach',
       role: '카톡1 체험단 신청 · 리뷰 플레이스 신청' },
-    { id: 'muse2', name: '뮤즈2', img: 'assets/characters/muse2.png', tone: 'sky',
+    { id: 'muse2', name: '뮤즈2', img: 'assets/characters/muse2-winter.jpg', tone: 'sky',
       role: '카톡2 체험단 신청 · 블로그 관리' }
   ];
   const AGENT_MAP = {};
@@ -1078,15 +1079,15 @@
     const counts = snsCounts();
     $('statSns').textContent = String(counts.all);
     $('statSns').title = '📝 블로그 ' + counts.blog + '건 · 📸 인스타 ' + counts.insta + '건 · ✅ 업로드 완료 ' + counts.uploaded + '건';
-    const active = campaignActiveCount();
-    $('statCampaign').textContent = String(active);
-    $('statCampaign').title = '미완료 당첨 ' + openWins().length + '건 · 24시간 내 집계 중인 보고 ' + (active - openWins().length) + '명';
+    const openWinCount = openWins().length;
+    $('statCampaign').textContent = String(openWinCount);
+    $('statCampaign').title = '미완료 당첨 ' + openWinCount + '건 · 대표님이 완료 처리하기 전까지 남아요';
     $('statMessages').textContent = String(state.messages.length);
   }
 
   function renderTabsCounts() {
     $('tabCountSns').textContent = String(state.sns.length);
-    $('tabCountCamp').textContent = String(campaignActiveCount());
+    $('tabCountCamp').textContent = String(openWins().length);
   }
 
   function renderCycleChip() {
@@ -1465,7 +1466,8 @@
     return state.campaigns.filter(function (c) { return !!c.winTitle && c.completed; });
   }
 
-  // 미완료 당첨 + 24시간 이내 집계 중인 보고(담당자별) = 상단 '체험단 진행'
+  // 체험단 탭 안의 '활성' 칩 전용: 미완료 당첨 + 24시간 이내 집계 중인 보고가 있는 담당자 수
+  // (상단 통계 카드 '체험단 당첨'과 체험단 탭 배지에는 쓰지 않는다 — 둘 다 openWins().length)
   function campaignActiveCount(now) {
     const t = now || Date.now();
     let activeOwners = 0;
@@ -1682,9 +1684,12 @@
       const count = name === '전체'
         ? state.campaigns.length
         : state.campaigns.filter(function (c) { return c.owner === name; }).length;
-      const btn = el('button', 'chip' + (state.campaignFilter === name ? ' active' : ''), name + ' ' + count);
+      const agent = AGENTS.find(function (a) { return a.name === name; });
+      const btn = el('button', 'chip' + (agent ? ' chip-owner' : '') + (state.campaignFilter === name ? ' active' : ''));
       btn.type = 'button';
       btn.setAttribute('aria-pressed', state.campaignFilter === name ? 'true' : 'false');
+      if (agent) btn.appendChild(chipAvatarImg(agent));
+      btn.appendChild(document.createTextNode(name + ' ' + count));
       btn.addEventListener('click', function () {
         state.campaignFilter = name;
         renderCampaignFilters();
@@ -1758,7 +1763,9 @@
     const list = $('campaignList');
     if (!list) return;
     list.textContent = '';
-    $('campCountChip').textContent = '기록 ' + state.campaigns.length + '건 · 활성 ' + campaignActiveCount(now) + '건';
+    const campChip = $('campCountChip');
+    campChip.textContent = '기록 ' + state.campaigns.length + '건 · 활성 ' + campaignActiveCount(now) + '건';
+    campChip.title = '활성 = 미완료 당첨 ' + openWins().length + '건 + 24시간 이내 집계 중인 보고 담당자';
 
     const items = state.campaigns.filter(function (c) {
       return state.campaignFilter === '전체' || c.owner === state.campaignFilter;
@@ -1785,16 +1792,28 @@
     return AGENT_MAP[id] ? AGENT_MAP[id].name : '대표(쏘님)';
   }
 
+  // 칩(화자 선택 · 담당자 필터) 안에 들어가는 작은 원형 캐릭터 아바타
+  function chipAvatarImg(agent) {
+    const img = el('img', 'chip-avatar');
+    img.src = agent.img;
+    img.alt = '';
+    img.width = 20;
+    img.height = 20;
+    return img;
+  }
+
   function renderSpeakerChips() {
     const wrap = $('speakerChips');
     if (!wrap) return;
     wrap.textContent = '';
     SPEAKERS.forEach(function (sp) {
       const isActive = state.speaker === sp.id;
-      const btn = el('button', 'chip speaker-chip' + (isActive ? ' active' : ''), sp.name);
+      const btn = el('button', 'chip speaker-chip' + (sp.img ? ' chip-owner' : '') + (isActive ? ' active' : ''));
       btn.type = 'button';
       btn.setAttribute('role', 'radio');
       btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+      if (sp.img) btn.appendChild(chipAvatarImg(sp));
+      btn.appendChild(document.createTextNode(sp.name));
       btn.addEventListener('click', function () {
         state.speaker = sp.id;
         renderSpeakerChips();

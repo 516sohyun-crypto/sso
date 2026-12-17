@@ -383,7 +383,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   box-shadow: 0 0 0 2px var(--tone-ring, #ffe1e9), 0 10px 18px -14px rgba(206, 140, 160, 0.75);
   flex: 0 0 auto;
 }
-.agent-avatar { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.agent-avatar { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; object-position: center 40%; display: block; background: #fff7e2; }
 .rest-mark {
   position: absolute;
   right: -4px;
@@ -543,7 +543,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   display: grid;
   place-items: center;
 }
-.msg-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.msg-avatar img { width: 100%; height: 100%; object-fit: cover; object-position: center 40%; display: block; background: #fff7e2; }
 .msg-avatar.owner-avatar {
   background: linear-gradient(135deg, #ffc4d4, #ffd9bd);
   color: var(--rose-ink);
@@ -629,6 +629,18 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   color: #b8763f;
 }
 .quick-row .chip:hover { background: #fffaf4; }
+
+/* 캐릭터 아바타가 붙는 칩(화자 선택 · 체험단 담당자 필터) */
+.chip-owner { display: inline-flex; align-items: center; gap: 6px; padding-left: 7px; }
+.chip-avatar {
+  width: 20px; height: 20px;
+  border-radius: 50%;
+  object-fit: cover; object-position: center 42%;
+  display: block; flex: 0 0 auto;
+  background: #fff7e2;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.95), 0 0 0 2.5px rgba(255, 214, 224, 0.75);
+}
+.chip.active .chip-avatar { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.95), 0 0 0 2.5px rgba(255, 176, 196, 0.85); }
 
 .composer-form { display: flex; gap: 8px; align-items: flex-end; }
 .composer-form textarea {
@@ -779,7 +791,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   box-shadow: 0 0 0 2px var(--tone-ring, #ffe1e9), 0 6px 12px -10px rgba(206, 140, 160, 0.75);
   background: #fff;
 }
-.camp-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.camp-avatar img { width: 100%; height: 100%; object-fit: cover; object-position: center 40%; display: block; background: #fff7e2; }
 .camp-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
 .camp-owner { font-size: 12.5px; font-weight: 800; color: #a35b74; }
 .camp-date { font-size: 11.5px; color: var(--ink-faint); font-weight: 600; margin-left: 4px; }

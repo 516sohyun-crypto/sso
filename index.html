@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#fff7f1" />
   <link rel="icon" type="image/png" href="assets/characters/office-logo.png" />
   <link rel="apple-touch-icon" href="assets/characters/office-logo.png" />
-  <link rel="stylesheet" href="styles.css?v=20261217b" />
+  <link rel="stylesheet" href="styles.css?v=20261218b" />
 </head>
 <body>
   <div class="bg-orbs" aria-hidden="true">
@@ -72,9 +72,9 @@
           <strong class="stat-value" id="statSns">3</strong>
           <span class="stat-label">블로그·인스타</span>
         </div>
-        <div class="stat-card" role="listitem" title="미완료 당첨 + 24시간 이내 집계 중인 체험단 보고">
+        <div class="stat-card" role="listitem" title="미완료 당첨 건수 (완료 처리 전까지 남아요)">
           <strong class="stat-value" id="statCampaign">0</strong>
-          <span class="stat-label">체험단 진행</span>
+          <span class="stat-label">체험단 당첨</span>
         </div>
         <div class="stat-card" role="listitem">
           <strong class="stat-value" id="statMessages">6</strong>
@@ -90,7 +90,7 @@
     <nav class="tabs" role="tablist" aria-label="오피스 방 선택">
       <button type="button" class="tab-btn active" role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="true" data-tab="chat">💬 단체채팅방</button>
       <button type="button" class="tab-btn" role="tab" id="tab-office" aria-controls="panel-office" aria-selected="false" data-tab="office">📝 오피스방 <span class="tab-count" id="tabCountSns">3</span></button>
-      <button type="button" class="tab-btn" role="tab" id="tab-campaign" aria-controls="panel-campaign" aria-selected="false" data-tab="campaign">🎁 체험단 <span class="tab-count" id="tabCountCamp">4</span></button>
+      <button type="button" class="tab-btn" role="tab" id="tab-campaign" aria-controls="panel-campaign" aria-selected="false" data-tab="campaign">🎁 체험단 <span class="tab-count" id="tabCountCamp">0</span></button>
     </nav>
 
     <!-- ============ 탭 1: 단체채팅방 ============ -->
@@ -299,6 +299,6 @@
   <script src="firebase-config.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
-  <script src="app.js?v=20261217b"></script>
+  <script src="app.js?v=20261218b"></script>
 </body>
 </html>
