@@ -244,6 +244,7 @@
       pendingCount: toCount(r.pendingCount),
       failedCount: toCount(r.failedCount),
       winTitle: winTitle,
+      deadline: String(r.deadline || '').trim(),
       completed: r.completed === true,
       completedAt: r.completedAt ? normalizeTs(r.completedAt) : 0,
       reportId: String(r.reportId || ''),
@@ -274,6 +275,7 @@
     }
     if (r.winTitle) {
       out.winTitle = r.winTitle;
+      if (r.deadline) out.deadline = String(r.deadline).trim();
       out.completed = !!r.completed;
       if (r.completedAt) out.completedAt = r.completedAt;
     }
@@ -294,6 +296,175 @@
     const hours = Math.ceil(left / (60 * 60 * 1000));
     if (hours >= 1) return hours + '시간 남음';
     return Math.max(1, Math.ceil(left / (60 * 1000))) + '분 남음';
+  }
+
+  /* --- 당첨 마감일 · D-day ---------------------------------------------
+     마감일은 deadline 필드("2027-01-02", "1/2")를 우선 쓰고, 없으면
+     note·title 문구에서 "리뷰 1/2까지", "~12/20", "12/25 마감" 같은
+     표현을 읽어낸다. "발표 12/16"처럼 발표일만 있는 날짜는 마감일로 보지 않는다. */
+  function seoulTodayParts() {
+    let y, m, d;
+    try {
+      const p = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit'
+      }).format(new Date()).split('-');
+      y = Number(p[0]); m = Number(p[1]); d = Number(p[2]);
+    } catch (e) {
+      const now = new Date();
+      y = now.getFullYear(); m = now.getMonth() + 1; d = now.getDate();
+    }
+    return { y: y, m: m, d: d };
+  }
+
+  function dayIndex(y, m, d) { return Math.floor(Date.UTC(y, m - 1, d) / 86400000); }
+
+  function isRealDate(y, m, d) {
+    if (!(y > 1900 && y < 2200) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return false;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  }
+
+  // 연도가 없는 M/D는 서울 기준 오늘에서 가장 가까운 쪽(지난 6개월 ~ 앞으로)으로 맞춘다.
+  function guessYear(m, d) {
+    const t = seoulTodayParts();
+    let y = t.y;
+    if (dayIndex(y, m, d) - dayIndex(t.y, t.m, t.d) < -180) y = t.y + 1;
+    else if (dayIndex(y, m, d) - dayIndex(t.y, t.m, t.d) > 300) y = t.y - 1;
+    return y;
+  }
+
+  // 문자열 하나("2027-01-02", "1/2", "12월 25일", "2027.1.2까지") → { y, m, d }
+  function parseDeadlineText(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return null;
+    let mm = text.match(/(\d{4})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/);
+    if (mm) {
+      const y = Number(mm[1]), m = Number(mm[2]), d = Number(mm[3]);
+      if (isRealDate(y, m, d)) return { y: y, m: m, d: d };
+    }
+    mm = text.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+    if (mm) {
+      const m = Number(mm[1]), d = Number(mm[2]);
+      const y = guessYear(m, d);
+      if (isRealDate(y, m, d)) return { y: y, m: m, d: d };
+    }
+    mm = text.match(/(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*일?/);
+    if (mm) {
+      const m = Number(mm[1]), d = Number(mm[2]);
+      const y = guessYear(m, d);
+      if (isRealDate(y, m, d)) return { y: y, m: m, d: d };
+    }
+    return null;
+  }
+
+  const WIN_DATE_RE = /(\d{4})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})|(\d{1,2})\s*월\s*(\d{1,2})\s*일|(\d{1,2})\s*[\/.]\s*(\d{1,2})\s*일?/g;
+  const WIN_DUE_WORDS = /리뷰|작성|업로드|마감|까지|기한|제출|방문|인증|후기|게시|~|∼/;
+  const WIN_ANNOUNCE_WORDS = /발표|선정|당첨|신청|채팅방|보고|오후|오전|접수|모집/;
+
+  function textDatesOf(text) {
+    const out = [];
+    WIN_DATE_RE.lastIndex = 0;
+    let m;
+    while ((m = WIN_DATE_RE.exec(text)) !== null) {
+      let y, mo, da;
+      if (m[1]) { y = Number(m[1]); mo = Number(m[2]); da = Number(m[3]); }
+      else if (m[4]) { mo = Number(m[4]); da = Number(m[5]); y = guessYear(mo, da); }
+      else { mo = Number(m[6]); da = Number(m[7]); y = guessYear(mo, da); }
+      if (isRealDate(y, mo, da)) out.push({ y: y, m: mo, d: da, at: m.index });
+    }
+    return out;
+  }
+
+  function extractWinDeadline(rec) {
+    if (!rec) return null;
+    const text = [rec.note, rec.winTitle, rec.title]
+      .map(function (s) { return String(s || '').trim(); })
+      .filter(Boolean).join(' · ');
+    if (!text) return null;
+
+    // 문장 조각(·, 쉼표, 줄바꿈 등) 단위로 나눠 "발표 12/16"과 "리뷰 1/2까지"를 구분한다.
+    const chunks = text.split(/[·|,;→]+|\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    const dueCands = [];
+    const plainCands = [];
+    let all = [];
+
+    chunks.forEach(function (chunk, order) {
+      const dates = textDatesOf(chunk);
+      if (!dates.length) return;
+      const isDue = WIN_DUE_WORDS.test(chunk);
+      const isAnnounce = WIN_ANNOUNCE_WORDS.test(chunk);
+      if (isDue) dueCands.push(dates[dates.length - 1]);   // "발표 12/16 리뷰 1/2까지"면 뒤 날짜
+      else if (!isAnnounce) plainCands.push({ date: dates[dates.length - 1], order: order });
+      dates.forEach(function (dt) { all.push({ date: dt, order: order }); });
+    });
+
+    if (dueCands.length) {
+      // 마감일이 여럿이면 가장 급한(가장 이른) 날짜를 대표로 보여 준다.
+      return dueCands.reduce(function (a, b) { return dayIndex(a.y, a.m, a.d) <= dayIndex(b.y, b.m, b.d) ? a : b; });
+    }
+    // 마감 문구가 없을 때: 날짜가 둘 이상이고 앞이 발표일이면 두 번째 날짜를 마감일로 본다.
+    if (all.length >= 2) {
+      const last = all[all.length - 1];
+      const lastChunk = chunks[last.order] || '';
+      if (!WIN_ANNOUNCE_WORDS.test(lastChunk)) return last.date;
+    }
+    if (all.length === 1 && plainCands.length === 1 && plainCands[0].order === all[0].order) {
+      // "12/20"처럼 날짜만 덩그러니 있는 경우는 마감일로 단정하지 않는다.
+      return null;
+    }
+    return null;
+  }
+
+  // 레코드의 마감일 — deadline 필드가 있으면 그것을, 없으면 문구에서 읽는다.
+  function winDeadlineOf(rec) {
+    if (!rec) return null;
+    return parseDeadlineText(rec.deadline) || extractWinDeadline(rec);
+  }
+
+  // 마감 배지에 쓸 문구와 색조 (오늘 날짜는 서울 기준)
+  function winDday(rec) {
+    const dl = winDeadlineOf(rec);
+    if (!dl) return { diff: null, label: '📅 마감일 미정', tone: 'none', ymd: '' };
+    const t = seoulTodayParts();
+    const diff = dayIndex(dl.y, dl.m, dl.d) - dayIndex(t.y, t.m, t.d);
+    const md = dl.m + '/' + dl.d;
+    const wk = WEEKDAYS[new Date(Date.UTC(dl.y, dl.m - 1, dl.d)).getUTCDay()];
+    let label, tone;
+    if (diff < 0) {
+      label = '⚠️ 마감 D+' + Math.abs(diff) + ' (' + md + ')';
+      tone = 'over';
+    } else if (diff === 0) {
+      label = '🚨 오늘 마감 (' + md + ')';
+      tone = 'today';
+    } else if (diff <= 3) {
+      label = '🔥 D-' + diff + ' · ' + md + '(' + wk + ')까지';
+      tone = 'soon';
+    } else {
+      label = '⏰ ' + md + '(' + wk + ')까지 (D-' + diff + ')';
+      tone = 'later';
+    }
+    return { diff: diff, label: label, tone: tone, ymd: dl.y + '-' + pad2(dl.m) + '-' + pad2(dl.d) };
+  }
+
+  function winDeadlineBadge(rec) {
+    const info = winDday(rec);
+    const badge = el('span', 'win-deadline tone-' + info.tone, info.label);
+    badge.title = info.diff === null
+      ? '마감일이 아직 기록되지 않았어요'
+      : '마감일 ' + info.ymd + (info.diff < 0 ? ' · 이미 지났어요' : info.diff === 0 ? ' · 오늘까지예요' : ' · ' + info.diff + '일 남았어요');
+    return badge;
+  }
+
+  // 미완료 당첨: 마감일 가까운 순(지난·오늘 포함) → 마감일 미정은 맨 아래, 같은 날이면 최신 ts 순
+  function sortOpenWins(list) {
+    return list.slice().sort(function (a, b) {
+      const ka = winDday(a).diff;
+      const kb = winDday(b).diff;
+      const va = ka === null ? Number.MAX_SAFE_INTEGER : ka;
+      const vb = kb === null ? Number.MAX_SAFE_INTEGER : kb;
+      if (va !== vb) return va - vb;
+      return (Number(b.ts) || 0) - (Number(a.ts) || 0);
+    });
   }
 
   function snapToArray(val) {
@@ -438,7 +609,8 @@
         owner: '뮤즈1', ownerId: 'muse1', type: '카톡1 체험단',
         winTitle: '동네 베이커리 브런치 세트 2인',
         title: '🏆 동네 베이커리 브런치 세트 2인', completed: false,
-        date: today, note: '', reportId: 'seed-camp-report-muse1',
+        deadline: toLocalDateStr(new Date(now + 2 * 24 * H)),
+        date: today, note: '리뷰 마감이 이틀 남은 예시예요.', reportId: 'seed-camp-report-muse1',
         example: true, ts: now - 3 * H
       },
       {
@@ -455,6 +627,7 @@
         owner: '뮤즈2', ownerId: 'muse2', type: '카톡2 체험단',
         winTitle: '키즈 워터파크 2인권',
         title: '🏆 키즈 워터파크 2인권', completed: true, completedAt: now - 20 * H,
+        deadline: toLocalDateStr(new Date(now - 3 * 24 * H)),
         date: toLocalDateStr(new Date(now - 30 * H)), note: '', reportId: 'seed-camp-report-muse2',
         example: true, ts: now - 30 * H
       }
@@ -1326,6 +1499,7 @@
 
     const info = el('div', 'win-info');
     const top = el('div', 'win-top');
+    top.appendChild(winDeadlineBadge(rec));
     const site = siteBadgeEl(rec.type);
     if (site) top.appendChild(site);
     top.appendChild(el('strong', 'win-title', rec.winTitle));
@@ -1467,14 +1641,13 @@
     const winBlock = el('div', 'win-block');
     const winHead = el('div', 'win-head');
     winHead.appendChild(el('h4', '', '🏆 당첨 내용'));
-    winHead.appendChild(el('span', 'win-count', '미완료 ' + winsOpen.length + '건'));
+    winHead.appendChild(el('span', 'win-count', '미완료 ' + winsOpen.length + '건 · 마감 임박순'));
     winBlock.appendChild(winHead);
 
     if (!winsOpen.length) {
       winBlock.appendChild(el('p', 'win-empty', '아직 완료하지 않은 당첨이 없어요. 당첨이 올라오면 ‘완료’를 누를 때까지 이곳에 남아 있어요.'));
     } else {
-      winsOpen.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
-      winsOpen.forEach(function (w) { winBlock.appendChild(buildWinItem(w, false)); });
+      sortOpenWins(winsOpen).forEach(function (w) { winBlock.appendChild(buildWinItem(w, false)); });
     }
 
     const done = doneWins().sort(function (a, b) { return (b.completedAt || b.ts) - (a.completedAt || a.ts); });
@@ -1532,6 +1705,7 @@
     if (!c.winTitle) tags.appendChild(el('span', 'tag tag-channel', c.type || (c.kind === 'wish' ? '위시 삭제' : '체험단')));
     if (c.winTitle) {
       tags.appendChild(el('span', 'badge badge-win', '🏆 당첨'));
+      tags.appendChild(winDeadlineBadge(c));
       if (c.completed) tags.appendChild(el('span', 'badge badge-done', '완료됨'));
     } else if (hasCounts(c)) {
       tags.appendChild(el('span', 'badge ' + (isCounting(c, now) ? 'badge-counting' : 'badge-expired'),
@@ -2146,6 +2320,7 @@
         const failed = readIntInput('campFailed');
         const wins = String($('campWin').value || '')
           .split(/[\n,]/).map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 10);
+        const deadline = $('campDeadline') ? $('campDeadline').value : '';
 
         if (!applied && !pending && !failed && !wins.length) {
           showToast('신청 · 발표대기 · 미당첨 건수나 당첨 내용을 입력해 주세요');
@@ -2160,16 +2335,18 @@
           }));
         }
         wins.forEach(function (winTitle) {
-          records.push(Object.assign({}, base, {
+          const winRec = Object.assign({}, base, {
             winTitle: winTitle,
             completed: false,
             title: winTitle
-          }));
+          });
+          if (deadline) winRec.deadline = deadline;
+          records.push(winRec);
         });
       }
 
       addCampaignReports(records);
-      ['campDeleted', 'campRemaining', 'campApplied', 'campPending', 'campFailed', 'campWin', 'campNote'].forEach(function (id) {
+      ['campDeleted', 'campRemaining', 'campApplied', 'campPending', 'campFailed', 'campWin', 'campDeadline', 'campNote'].forEach(function (id) {
         if ($(id)) $(id).value = '';
       });
     });

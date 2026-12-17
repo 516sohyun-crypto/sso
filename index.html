@@ -171,7 +171,7 @@
       <div class="camp-summary" id="campSummary" aria-live="polite"></div>
       <div class="chip-row filter-row" id="campaignFilters" role="tablist" aria-label="담당자별 필터"></div>
       <div class="campaign-list" id="campaignList"></div>
-      <p class="tiny-hint">신청 · 발표대기 · 미당첨 숫자는 보고 시점부터 <strong>24시간 이내 건만</strong> 집계되고, 당첨 내용은 <strong>‘완료’를 누를 때까지</strong> 계속 남아 있어요. ‘예시’ 배지가 붙은 항목은 화면 구성을 위한 샘플이에요.</p>
+      <p class="tiny-hint">신청 · 발표대기 · 미당첨 숫자는 보고 시점부터 <strong>24시간 이내 건만</strong> 집계되고, 당첨 내용은 <strong>‘완료’를 누를 때까지</strong> 계속 남아 있어요. 당첨 카드에는 <strong>마감일 D-day 배지</strong>가 붙고 마감이 임박한 순서로 놓여요. ‘예시’ 배지가 붙은 항목은 화면 구성을 위한 샘플이에요.</p>
     </section>
 
     <details class="glass panel form-panel" id="campaignFormPanel" hidden>
@@ -221,8 +221,12 @@
             <span>당첨 내용 (여러 개는 쉼표 또는 줄바꿈으로)</span>
             <textarea id="campWin" rows="2" maxlength="500" placeholder="예: OO카페 브런치 세트 2인, △△ 키즈클래스 1회권"></textarea>
           </label>
+          <label class="field camp-camp-field">
+            <span>마감일 (선택)</span>
+            <input type="date" id="campDeadline" />
+          </label>
         </div>
-        <p class="tiny-hint form-hint">신청·발표대기·미당첨은 보고 후 24시간 동안만 집계되고, 당첨 내용은 대표님이 ‘완료’를 누를 때까지 남아 있어요.</p>
+        <p class="tiny-hint form-hint">신청·발표대기·미당첨은 보고 후 24시간 동안만 집계되고, 당첨 내용은 대표님이 ‘완료’를 누를 때까지 남아 있어요. 마감일을 비워 두면 메모에 적힌 “리뷰 1/2까지” 같은 문구에서 자동으로 찾아 D-day를 보여 줘요.</p>
         <div class="form-actions">
           <button type="submit" class="btn primary">보고 등록</button>
         </div>

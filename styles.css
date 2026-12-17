@@ -1227,3 +1227,56 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 .sum-multi { color: #d0a3b2 !important; font-size: 10px !important; }
+
+/* ============================================================
+   🎁 당첨 마감 배지 · D-day — 한눈에 마감을 보이게
+   ============================================================ */
+.win-deadline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 4px 10px -8px rgba(180, 120, 145, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  white-space: nowrap;
+}
+.win-deadline.tone-over {
+  background: linear-gradient(135deg, #ffd4d4 0%, #ffe1d8 100%);
+  color: #b23333;
+  border-color: rgba(255, 186, 186, 0.95);
+}
+.win-deadline.tone-today {
+  background: linear-gradient(135deg, #ffc6c6 0%, #ffd8c4 100%);
+  color: #b8232f;
+  border-color: rgba(255, 170, 170, 0.95);
+  box-shadow: 0 6px 14px -9px rgba(214, 70, 80, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  animation: win-dl-pulse 2.6s ease-in-out infinite;
+}
+.win-deadline.tone-soon {
+  background: linear-gradient(135deg, #ffdfc0 0%, #fff1d9 100%);
+  color: #ad5f18;
+  border-color: rgba(255, 214, 172, 0.95);
+}
+.win-deadline.tone-later {
+  background: linear-gradient(135deg, #d9f4ea 0%, #e6f3ff 100%);
+  color: #2b7a6a;
+  border-color: rgba(200, 236, 226, 0.95);
+}
+.win-deadline.tone-none {
+  background: rgba(249, 246, 247, 0.98);
+  color: #a99ba1;
+  border: 1.5px dashed rgba(228, 218, 222, 0.95);
+  box-shadow: none;
+}
+.win-item.is-done .win-deadline { opacity: 0.75; animation: none; }
+.campaign-card .win-deadline { font-size: 11px; }
+@keyframes win-dl-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.035); }
+}
