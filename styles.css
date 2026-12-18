@@ -343,9 +343,10 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
 .stat-value { font-size: 25px; font-weight: 800; color: #7a4f60; line-height: 1.15; letter-spacing: -0.02em; }
 .stat-label { font-size: 12.5px; color: var(--ink-faint); font-weight: 700; }
 
+/* 7명 체제: 넓은 화면은 4 + 3(가운데 정렬) 배치, 좁은 화면은 2열(마지막 카드 한 줄) */
 .agents {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 10px;
 }
 .agent-card {
@@ -362,7 +363,9 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   box-shadow: 0 12px 26px -24px rgba(206, 140, 160, 0.75), inset 0 1px 0 #fff;
   transition: transform 0.18s ease, box-shadow 0.18s ease;
   min-width: 0;
+  grid-column: span 2;
 }
+.agent-card:nth-child(5) { grid-column: 2 / span 2; }
 .agent-card::before {
   content: "✧";
   position: absolute;
@@ -422,6 +425,8 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
 .tone-lavender { --tone-ring: #dcccf4; }
 .tone-peach { --tone-ring: #ffdcc0; }
 .tone-sky { --tone-ring: #c3e2f8; }
+.tone-lemon { --tone-ring: #ffe49a; }
+.tone-rose { --tone-ring: #ffd0dd; }
 
 .tiny-hint { margin: 12px 0 0; font-size: 12px; color: var(--ink-faint); font-weight: 600; }
 
@@ -1190,6 +1195,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   .stat-value { font-size: 20px; }
   .stat-label { font-size: 11px; letter-spacing: -0.03em; }
   .agents { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-card, .agent-card:nth-child(5) { grid-column: auto; }
   .agent-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .agent-avatar-wrap { width: 70px; height: 70px; }
   .agent-role { min-height: 0; }

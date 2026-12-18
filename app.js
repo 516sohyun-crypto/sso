@@ -9,7 +9,7 @@
   /* ---------------------------------------------------------
      1. 상수 · 기본 데이터
      --------------------------------------------------------- */
-  // 2026-12-18 겨울 캐릭터 5종(512×512 JPG)으로 교체 — 현황판 카드 · 채팅 말풍선 · 체험단 카드 · 화자/필터 칩에 함께 쓴다
+  // 2026-12-18 겨울 캐릭터 7종(512×512 JPG) — 현황판 카드 · 채팅 말풍선 · 체험단 카드 · 화자/필터 칩에 함께 쓴다
   const AGENTS = [
     { id: 'pickle', name: '피클', img: 'assets/characters/pickle-winter.jpg', tone: 'mint',
       role: '팀장 · 카톡1 위시 삭제 · 개인 비서' },
@@ -20,7 +20,11 @@
     { id: 'muse1', name: '뮤즈1', img: 'assets/characters/muse1-winter.jpg', tone: 'peach',
       role: '카톡1 체험단 신청 · 리뷰 플레이스 신청' },
     { id: 'muse2', name: '뮤즈2', img: 'assets/characters/muse2-winter.jpg', tone: 'sky',
-      role: '카톡2 체험단 신청 · 블로그 관리' }
+      role: '카톡2 체험단 신청 · 블로그 관리' },
+    { id: 'gemini', name: '제미나이', img: 'assets/characters/gemini-winter.jpg', tone: 'lemon',
+      role: '정기 확인·협업' },
+    { id: 'claude', name: '클로드', img: 'assets/characters/claude-winter.jpg', tone: 'rose',
+      role: '정기 확인·협업' }
   ];
   const AGENT_MAP = {};
   AGENTS.forEach(function (a) { AGENT_MAP[a.id] = a; });
@@ -52,7 +56,7 @@
   const SNS_STATUS = ['제작 예정', '제작 중', 'QA 진행', '발행 완료', '업로드 완료'];
 
   const CAMP_OWNERS = ['피클', '루비', '뮤즈1', '뮤즈2'];
-  const CAMP_OWNER_ID = { '피클': 'pickle', '루비': 'ruby', '뮤즈1': 'muse1', '뮤즈2': 'muse2' };
+  const CAMP_OWNER_ID = { '피클': 'pickle', '루비': 'ruby', '뮤즈1': 'muse1', '뮤즈2': 'muse2', '제미나이': 'gemini', '클로드': 'claude' };
   const CAMP_CHANNEL = { '피클': '카톡1', '루비': '카톡2', '뮤즈1': '카톡1', '뮤즈2': '카톡2' };
   const CAMP_FILTERS = ['전체'].concat(CAMP_OWNERS);
   const COUNT_WINDOW_MS = 24 * 60 * 60 * 1000;   // 보고·발표 시점부터 1일(24시간)만 카운팅
@@ -189,7 +193,7 @@
     const raw = String(v || '').trim();
     if (!raw) return '';
     const lower = raw.toLowerCase();
-    const byId = { pickle: '피클', ruby: '루비', muse1: '뮤즈1', muse2: '뮤즈2' };
+    const byId = { pickle: '피클', ruby: '루비', sapphire: '사파이어', muse1: '뮤즈1', muse2: '뮤즈2', gemini: '제미나이', claude: '클로드' };
     if (byId[lower]) return byId[lower];
     for (let i = 0; i < CAMP_OWNERS.length; i++) {
       if (CAMP_OWNERS[i] === raw) return raw;
@@ -1075,7 +1079,7 @@
   }
 
   function renderStats() {
-    $('statWorking').textContent = workingCount() + '/5';
+    $('statWorking').textContent = workingCount() + '/' + AGENTS.length;
     const counts = snsCounts();
     $('statSns').textContent = String(counts.all);
     $('statSns').title = '📝 블로그 ' + counts.blog + '건 · 📸 인스타 ' + counts.insta + '건 · ✅ 업로드 완료 ' + counts.uploaded + '건';
@@ -1100,7 +1104,7 @@
     const hint = $('agentHint');
     if (hint) {
       hint.textContent = restingCount() === AGENTS.length
-        ? '매일 아침 6시 기준 · 오늘은 5명 모두 보고를 마쳤어요 🌙 내일 아침 6시에 다시 ‘일하는 중’으로 바뀌어요'
+        ? '매일 아침 6시 기준 · 오늘은 ' + AGENTS.length + '명 모두 보고를 마쳤어요 🌙 내일 아침 6시에 다시 ‘일하는 중’으로 바뀌어요'
         : '매일 아침 6시 기준 · 보고를 올리면 자동으로 휴식 중으로 바뀌어요';
     }
   }
@@ -1950,7 +1954,7 @@
           '  "text": "오늘 할 일 완료!",\n' +
           '  "ts": ' + Date.now() + '\n' +
           '}\n\n' +
-          '※ speaker: pickle | ruby | sapphire | muse1 | muse2 | owner  (name·role은 생략해도 화면에 자동 표시)\n' +
+          '※ speaker: pickle | ruby | sapphire | muse1 | muse2 | gemini | claude | owner  (name·role은 생략해도 화면에 자동 표시)\n' +
           '※ ts(밀리초)를 꼭 넣어 주세요. 근무 상태가 ts를 기준(매일 아침 6시 이후 보고 여부)으로 자동 판정돼요.'
       },
       {
