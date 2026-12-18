@@ -275,7 +275,7 @@ def call_generate(api_key, model, prompt):
         method="POST",
         payload=payload,
         headers={"x-goog-api-key": api_key},
-        timeout=120,
+        timeout=60,
     )
     candidates = (data or {}).get("candidates") or []
     if not candidates:
@@ -312,6 +312,10 @@ def generate_reply(api_key, prompt):
                 if exc.code in (429, 500, 503) and attempt == 0:
                     time.sleep(3)
                     continue
+                break
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                last_error = "%s → %s" % (model, str(exc)[:200])
+                log("[warn] generateContent 타임아웃/네트워크 오류 (%s)" % last_error)
                 break
     raise RuntimeError("Gemini 호출 실패: %s" % (last_error or "알 수 없음"))
 
