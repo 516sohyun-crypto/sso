@@ -982,9 +982,37 @@ def is_no_reply(text):
     return bool(_NO_REPLY_RE.match(cleaned))
 
 
+def check_drive_auth_readonly():
+    """수동 실행(workflow_dispatch) 시 유료 이미지 API 없이 드라이브 인증·폴더 접근만 점검한다."""
+    folder_id = (os.environ.get("GOOGLE_DRIVE_FOLDER_ID") or DEFAULT_DRIVE_FOLDER_ID).strip()
+    try:
+        access_token, auth_kind = get_drive_access_token()
+    except Exception as exc:
+        log("[auth-check] 드라이브 인증 실패: %s" % str(exc)[:300])
+        return False
+    log("[auth-check] 드라이브 토큰 발급 성공 (방식=%s)" % auth_kind)
+    url = "https://www.googleapis.com/drive/v3/files/%s?fields=id,name,mimeType&supportsAllDrives=true" % urllib.parse.quote(folder_id, safe="")
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + access_token})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            meta = json.loads(resp.read().decode("utf-8"))
+        log("[auth-check] 폴더 접근 성공: name=%s, mimeType=%s" % (meta.get("name"), meta.get("mimeType")))
+        return True
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        log("[auth-check] 폴더 접근 실패: HTTP %d: %s" % (exc.code, detail))
+        return False
+    except Exception as exc:
+        log("[auth-check] 폴더 접근 실패: %s" % str(exc)[:300])
+        return False
+
+
 def main():
     now_ms = int(time.time() * 1000)
     log("[start] 제미나이 정기 확인 · 지금 %s KST" % kst_str(now_ms, "%Y-%m-%d %H:%M:%S"))
+
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        check_drive_auth_readonly()
 
     try:
         messages = load_messages()
