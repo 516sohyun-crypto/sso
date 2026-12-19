@@ -28,4 +28,6 @@ jobs:
       - name: 제미나이 정기 확인 실행
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_DRIVE_SA_JSON: ${{ secrets.GOOGLE_DRIVE_SA_JSON }}
+          GOOGLE_DRIVE_FOLDER_ID: '1ViGDeVLxf_STfK9rTmKy5PGr7zurhP3P'
         run: python3 scripts/gemini_check.py
