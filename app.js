@@ -83,12 +83,13 @@
     activeTab: 'chat',
     campaignFilter: '전체',
     snsFilter: 'all',         // 'all' | 'blog' | 'insta' | 'etc'
-    speaker: 'owner'
+    speaker: 'owner',
+    priceEditId: null,        // 가격 입력 중인 당첨 레코드 id
+    priceEditValue: ''
   };
 
   let db = null;
   let toastTimer = null;
-  let liveSeedTried = { sns: false, campaigns: false };
   let apiTexts = {};
   const messageTsCache = {};
 
@@ -189,6 +190,19 @@
     return isFinite(n) && n > 0 ? Math.floor(n) : 0;
   }
 
+  // 당첨 가격(원). 비었거나 0 이하면 0(미입력)으로 본다.
+  function toPrice(v) {
+    if (v === null || v === undefined || typeof v === 'boolean') return 0;
+    const digits = String(v).replace(/[^0-9]/g, '');
+    const n = parseInt(digits, 10);
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function fmtWon(v) {
+    const n = toPrice(v);
+    try { return n.toLocaleString('ko-KR') + '원'; } catch (e) { return n + '원'; }
+  }
+
   function ownerFromAny(v) {
     const raw = String(v || '').trim();
     if (!raw) return '';
@@ -250,6 +264,7 @@
       failedCount: toCount(r.failedCount),
       winTitle: winTitle,
       deadline: String(r.deadline || '').trim(),
+      price: toPrice(r.price),
       completed: r.completed === true,
       completedAt: r.completedAt ? normalizeTs(r.completedAt) : 0,
       reportId: String(r.reportId || ''),
@@ -281,6 +296,7 @@
     if (r.winTitle) {
       out.winTitle = r.winTitle;
       if (r.deadline) out.deadline = String(r.deadline).trim();
+      if (toPrice(r.price)) out.price = toPrice(r.price);
       out.completed = !!r.completed;
       if (r.completedAt) out.completedAt = r.completedAt;
     }
@@ -791,54 +807,27 @@
   }
 
   function bindLiveListeners() {
-    liveSeedTried = { sns: false, campaigns: false };
-
     db.ref('office/messages').on('value', function (snap) {
-      state.messages = normalizeMessages(snapToArray(snap.val()));
+      state.messages = normalizeMessages(snapToArray(snap.val()).filter(function (m) { return m && m.example !== true; }));
       renderMessages();
       refreshAgentStatuses();
       renderTabsCounts();
     });
 
+    // 예시(example: true) 샘플 레코드는 화면에 보여 주지 않는다. (빈 DB에 샘플을 다시 써 넣지도 않음)
     db.ref('office/sns').on('value', function (snap) {
-      const val = snap.val();
-      if (!val) {
-        state.sns = [];
-        renderSns(); renderStats(); renderTabsCounts();
-        if (!liveSeedTried.sns) {
-          liveSeedTried.sns = true;
-          const obj = {};
-          seedSns().forEach(function (r) {
-            obj['seed-' + r.seedId] = { date: r.date, channel: r.channel, channelDetail: r.channelDetail, title: r.title, status: r.status, note: r.note, ts: r.ts, uploaded: !!r.uploaded };
-          });
-          db.ref('office/sns').set(obj).catch(function (err) { console.warn('SNS 시드 실패', err); });
-        }
-        return;
-      }
-      state.sns = snapToArray(val).map(function (r) {
-        return Object.assign({}, r, { ts: normalizeTs(r.ts) });
-      });
+      state.sns = snapToArray(snap.val())
+        .filter(function (r) { return r && r.example !== true; })
+        .map(function (r) {
+          return Object.assign({}, r, { ts: normalizeTs(r.ts) });
+        });
       renderSns(); renderStats(); renderTabsCounts();
     });
 
     db.ref('office/campaigns').on('value', function (snap) {
-      const val = snap.val();
-      if (!val) {
-        state.campaigns = [];
-        renderCampaigns(); renderStats(); renderTabsCounts();
-        if (!liveSeedTried.campaigns) {
-          liveSeedTried.campaigns = true;
-          const seeds = seedCampaigns().map(normalizeCampaignRecord);
-          seeds.forEach(function (r) {
-            const payload = campaignPayload(r);
-            if (r.reportId === 'seed-camp-report-muse1') payload.reportId = 'seed-muse1-campaign';
-            if (r.reportId === 'seed-camp-report-muse2') payload.reportId = 'seed-muse2-campaign';
-            db.ref('office/campaigns/seed-' + r.seedId).set(payload).catch(function (err) { console.warn('체험단 시드 실패', err); });
-          });
-        }
-        return;
-      }
-      state.campaigns = snapToArray(val).map(normalizeCampaignRecord);
+      state.campaigns = snapToArray(snap.val())
+        .filter(function (r) { return r && r.example !== true; })
+        .map(normalizeCampaignRecord);
       renderCampaigns(); renderStats(); renderTabsCounts();
     });
 
@@ -1026,6 +1015,39 @@
     } else {
       previewSave();
       showToast(completed ? '완료로 표시했어요 ✅' : '완료를 취소했어요');
+    }
+  }
+
+  // 당첨 '가격 입력/수정' → Firebase office/campaigns/{id} 의 price 숫자 저장 (0이면 필드 삭제)
+  function setWinPrice(id, price) {
+    const rec = state.campaigns.find(function (c) { return c.id === id; });
+    if (!rec) return;
+    const next = toPrice(price);
+    const before = rec.price;
+
+    state.priceEditId = null;
+    state.priceEditValue = '';
+    rec.price = next;
+    renderCampaigns();
+    renderStats();
+    renderTabsCounts();
+
+    if (state.mode === 'live' && db) {
+      const patch = { price: next ? next : null };
+      db.ref('office/campaigns/' + id).update(patch)
+        .then(function () {
+          showToast(next ? '가격을 ' + fmtWon(next) + '으로 저장했어요 💰' : '가격을 비워 두었어요');
+        })
+        .catch(function (err) {
+          rec.price = before;
+          renderCampaigns();
+          renderStats();
+          renderTabsCounts();
+          showToast('가격을 저장하지 못했어요: ' + friendlyError(err));
+        });
+    } else {
+      previewSave();
+      showToast(next ? '가격을 ' + fmtWon(next) + '으로 저장했어요 💰' : '가격을 비워 두었어요');
     }
   }
 
@@ -1498,8 +1520,61 @@
     return btn;
   }
 
+  function priceButton(rec, extraClass) {
+    const has = toPrice(rec.price) > 0;
+    const btn = el('button', 'price-btn' + (has ? ' has-price' : '') + (extraClass ? ' ' + extraClass : ''), has ? '가격 수정' : '+ 가격 입력');
+    btn.type = 'button';
+    btn.dataset.priceId = rec.id;
+    btn.setAttribute('aria-expanded', state.priceEditId === rec.id ? 'true' : 'false');
+    btn.setAttribute('aria-label', '"' + (rec.winTitle || '당첨') + '" ' + (has ? '가격 수정' : '가격 입력'));
+    btn.addEventListener('click', function () {
+      if (state.priceEditId === rec.id) {
+        state.priceEditId = null;
+        state.priceEditValue = '';
+      } else {
+        state.priceEditId = rec.id;
+        state.priceEditValue = has ? String(toPrice(rec.price)) : '';
+      }
+      renderCampaigns();
+    });
+    return btn;
+  }
+
+  function buildPriceEditor(rec) {
+    const form = el('form', 'win-price-editor');
+    form.dataset.priceForm = rec.id;
+    const input = el('input', 'price-input');
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.autocomplete = 'off';
+    input.maxLength = 12;
+    input.placeholder = '가격(원) 예: 12900';
+    input.setAttribute('aria-label', (rec.winTitle || '당첨') + ' 가격(원)');
+    input.value = state.priceEditValue || '';
+    input.addEventListener('input', function () { state.priceEditValue = input.value; });
+
+    const save = el('button', 'price-save-btn', '저장');
+    save.type = 'submit';
+    const cancel = el('button', 'price-cancel-btn', '취소');
+    cancel.type = 'button';
+    cancel.addEventListener('click', function () {
+      state.priceEditId = null;
+      state.priceEditValue = '';
+      renderCampaigns();
+    });
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      setWinPrice(rec.id, toPrice(input.value));
+    });
+    form.appendChild(input);
+    form.appendChild(save);
+    form.appendChild(cancel);
+    return form;
+  }
+
   function buildWinItem(rec, done) {
-    const item = el('div', 'win-item' + (done ? ' is-done' : ''));
+    const editing = state.priceEditId === rec.id;
+    const item = el('div', 'win-item' + (done ? ' is-done' : '') + (editing ? ' is-editing' : ''));
     item.dataset.winId = rec.id;
     item.appendChild(ownerAvatarEl(rec.owner, 'win-avatar'));
 
@@ -1514,10 +1589,15 @@
     meta.appendChild(el('span', '', rec.owner + ' · ' + fmtRecordDate(rec.date)));
     if (done && rec.completedAt) meta.appendChild(el('span', 'win-done-at', fmtTime(rec.completedAt) + ' 완료'));
     if (rec.example) meta.appendChild(el('span', 'badge badge-example', '예시'));
+    if (toPrice(rec.price)) meta.appendChild(el('span', 'win-price', '💰 ' + fmtWon(rec.price)));
     info.appendChild(meta);
 
     item.appendChild(info);
-    item.appendChild(winButton(rec, done));
+    const actions = el('div', 'win-actions-col');
+    actions.appendChild(priceButton(rec));
+    actions.appendChild(winButton(rec, done));
+    item.appendChild(actions);
+    if (editing) item.appendChild(buildPriceEditor(rec));
     return item;
   }
 
@@ -1643,6 +1723,26 @@
     });
     card.appendChild(table);
 
+    // 지금까지 받은 혜택 — 예시(example)를 뺀 실제 당첨 항목의 가격 합계
+    const realWins = state.campaigns.filter(function (c) { return !!c.winTitle && !c.example; });
+    let benefitTotal = 0;
+    let benefitPriced = 0;
+    realWins.forEach(function (c) {
+      const p = toPrice(c.price);
+      if (p > 0) { benefitTotal += p; benefitPriced += 1; }
+    });
+    const benefitMissing = realWins.length - benefitPriced;
+    const benefit = el('div', 'benefit-box');
+    const bMain = el('div', 'benefit-main');
+    bMain.appendChild(el('span', 'benefit-label', '🎁 지금까지 받은 혜택'));
+    bMain.appendChild(el('strong', 'benefit-total', fmtWon(benefitTotal)));
+    benefit.appendChild(bMain);
+    const bSubText = !realWins.length
+      ? '실제 당첨 0건'
+      : '실제 당첨 ' + realWins.length + '건' + (benefitMissing ? ' · 가격 미입력 ' + benefitMissing + '건' : ' · 가격 모두 입력됨');
+    benefit.appendChild(el('span', 'benefit-sub' + (benefitMissing ? ' has-missing' : ''), bSubText));
+    card.appendChild(benefit);
+
     // 당첨 내용 — 완료를 누를 때까지 남는 목록
     const winBlock = el('div', 'win-block');
     const winHead = el('div', 'win-head');
@@ -1715,6 +1815,7 @@
     if (c.winTitle) {
       tags.appendChild(el('span', 'badge badge-win', '🏆 당첨'));
       tags.appendChild(winDeadlineBadge(c));
+      if (toPrice(c.price)) tags.appendChild(el('span', 'badge badge-price', '💰 ' + fmtWon(c.price)));
       if (c.completed) tags.appendChild(el('span', 'badge badge-done', '완료됨'));
     } else if (hasCounts(c)) {
       tags.appendChild(el('span', 'badge ' + (isCounting(c, now) ? 'badge-counting' : 'badge-expired'),
@@ -1761,6 +1862,10 @@
 
   function renderCampaigns() {
     const now = Date.now();
+    if (state.priceEditId && !state.campaigns.some(function (c) { return c.id === state.priceEditId; })) {
+      state.priceEditId = null;
+      state.priceEditValue = '';
+    }
     renderCampaignSummary(now);
     renderCampaignFilters();
 
@@ -1860,6 +1965,10 @@
   function switchTab(tab) {
     if (['chat', 'office', 'campaign'].indexOf(tab) === -1) tab = 'chat';
     state.activeTab = tab;
+    if (tab !== 'campaign' && state.priceEditId) {
+      state.priceEditId = null;
+      state.priceEditValue = '';
+    }
 
     const panels = { chat: 'panel-chat', office: 'panel-office', campaign: 'panel-campaign' };
     Object.keys(panels).forEach(function (key) {
@@ -2006,13 +2115,15 @@
           '  "pendingCount": 3,\n' +
           '  "failedCount": 2,\n' +
           '  "winTitle": "OO카페 브런치 세트 2인",\n' +
+          '  "price": 12900,\n' +
           '  "completed": false,\n' +
           '  "date": "2026-12-18",\n' +
           '  "ts": ' + Date.now() + '\n' +
           '}\n\n' +
           '※ 신청·발표대기·미당첨 갯수는 보고 시점(ts)부터 24시간만 집계돼요.\n' +
           '※ 집계 종료 시각을 직접 정하려면 "countedUntil": <밀리초>를 같이 보내면 돼요.\n' +
-          '※ 당첨은 winTitle을 넣어 따로 한 건씩 보내면, 대표님이 ‘완료’를 누를 때까지 목록에 남아요.'
+          '※ 당첨은 winTitle을 넣어 따로 한 건씩 보내면, 대표님이 ‘완료’를 누를 때까지 목록에 남아요.\n' +
+          '※ 당첨 가격(원)은 "price": 12900 처럼 숫자로 같이 보내면 ‘지금까지 받은 혜택’ 합계에 들어가요. (가격 수정은 PATCH .../office/campaigns/{campaignId}.json {"price": 12900})'
       },
       {
         id: 'campaign-done', title: '⑤ 당첨 완료 처리 — PATCH',
@@ -2344,6 +2455,7 @@
         const wins = String($('campWin').value || '')
           .split(/[\n,]/).map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 10);
         const deadline = $('campDeadline') ? $('campDeadline').value : '';
+        const price = toPrice($('campPrice') ? $('campPrice').value : '');
 
         if (!applied && !pending && !failed && !wins.length) {
           showToast('신청 · 발표대기 · 미당첨 건수나 당첨 내용을 입력해 주세요');
@@ -2364,12 +2476,13 @@
             title: winTitle
           });
           if (deadline) winRec.deadline = deadline;
+          if (price && wins.length === 1) winRec.price = price;
           records.push(winRec);
         });
       }
 
       addCampaignReports(records);
-      ['campDeleted', 'campRemaining', 'campApplied', 'campPending', 'campFailed', 'campWin', 'campDeadline', 'campNote'].forEach(function (id) {
+      ['campDeleted', 'campRemaining', 'campApplied', 'campPending', 'campFailed', 'campWin', 'campDeadline', 'campNote', 'campPrice'].forEach(function (id) {
         if ($(id)) $(id).value = '';
       });
     });
@@ -2408,7 +2521,7 @@
     // 1일 카운팅 남은 시간이 자동으로 줄어들도록 주기적으로 다시 그리기
     // (아침 6시가 지나면 자동 상태도 함께 다시 계산한다)
     setInterval(function () {
-      if (state.activeTab === 'campaign') renderCampaigns();
+      if (state.activeTab === 'campaign' && !state.priceEditId) renderCampaigns();
       renderStats();
       renderTabsCounts();
       const nextStart = cycleStartAt();

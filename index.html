@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#fff7f1" />
   <link rel="icon" type="image/png" href="assets/characters/office-logo.png" />
   <link rel="apple-touch-icon" href="assets/characters/office-logo.png" />
-  <link rel="stylesheet" href="styles.css?v=20261218c" />
+  <link rel="stylesheet" href="styles.css?v=20261221a" />
 </head>
 <body>
   <div class="bg-orbs" aria-hidden="true">
@@ -36,7 +36,7 @@
           </div>
           <div class="brand-text">
             <p class="eyebrow">SSONIM AI OFFICE</p>
-            <h1>🧸 쏘대표님 충성충성</h1>
+            <h1>💂‍♂️ 쏘대표님 충성충성</h1>
           </div>
         </div>
         <button type="button" class="btn pill firebase-btn" id="firebaseBtn">
@@ -171,7 +171,7 @@
       <div class="camp-summary" id="campSummary" aria-live="polite"></div>
       <div class="chip-row filter-row" id="campaignFilters" role="tablist" aria-label="담당자별 필터"></div>
       <div class="campaign-list" id="campaignList"></div>
-      <p class="tiny-hint">신청 · 발표대기 · 미당첨 숫자는 보고 시점부터 <strong>24시간 이내 건만</strong> 집계되고, 당첨 내용은 <strong>‘완료’를 누를 때까지</strong> 계속 남아 있어요. 당첨 카드에는 <strong>마감일 D-day 배지</strong>가 붙고 마감이 임박한 순서로 놓여요. ‘예시’ 배지가 붙은 항목은 화면 구성을 위한 샘플이에요.</p>
+      <p class="tiny-hint">신청 · 발표대기 · 미당첨 숫자는 보고 시점부터 <strong>24시간 이내 건만</strong> 집계되고, 당첨 내용은 <strong>‘완료’를 누를 때까지</strong> 계속 남아 있어요. 당첨 카드에는 <strong>마감일 D-day 배지</strong>가 붙고 마감이 임박한 순서로 놓여요. 당첨 가격을 입력하면 <strong>‘지금까지 받은 혜택’</strong> 합계에 더해져요.</p>
     </section>
 
     <details class="glass panel form-panel" id="campaignFormPanel" hidden>
@@ -225,8 +225,12 @@
             <span>마감일 (선택)</span>
             <input type="date" id="campDeadline" />
           </label>
+          <label class="field camp-camp-field">
+            <span>가격 (원, 선택)</span>
+            <input type="text" id="campPrice" inputmode="numeric" maxlength="12" placeholder="예: 12900 (당첨 1건일 때)" />
+          </label>
         </div>
-        <p class="tiny-hint form-hint">신청·발표대기·미당첨은 보고 후 24시간 동안만 집계되고, 당첨 내용은 대표님이 ‘완료’를 누를 때까지 남아 있어요. 마감일을 비워 두면 메모에 적힌 “리뷰 1/2까지” 같은 문구에서 자동으로 찾아 D-day를 보여 줘요.</p>
+        <p class="tiny-hint form-hint">신청·발표대기·미당첨은 보고 후 24시간 동안만 집계되고, 당첨 내용은 대표님이 ‘완료’를 누를 때까지 남아 있어요. 마감일을 비워 두면 메모에 적힌 “리뷰 1/2까지” 같은 문구에서 자동으로 찾아 D-day를 보여 줘요. 당첨 1건일 때 가격(원)을 넣으면 ‘지금까지 받은 혜택’ 합계에 더해져요.</p>
         <div class="form-actions">
           <button type="submit" class="btn primary">보고 등록</button>
         </div>
@@ -299,6 +303,6 @@
   <script src="firebase-config.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
-  <script src="app.js?v=20261218c"></script>
+  <script src="app.js?v=20261221a"></script>
 </body>
 </html>
