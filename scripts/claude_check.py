@@ -120,6 +120,44 @@ def load_messages():
     return data
 
 
+PUSH_CHARS = "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"
+
+
+def parse_ts_ms(val, push_key=""):
+    """정수/실수 ms, ISO 8601 문자열, 또는 Firebase push ID에서 epoch ms를 추출한다."""
+    if isinstance(val, bool):
+        val = None
+    if val is not None:
+        try:
+            num = float(val)
+            if num > 0:
+                return int(num * 1000) if num < 100_000_000_000 else int(num)
+        except (TypeError, ValueError):
+            pass
+        if isinstance(val, str):
+            s = val.strip()
+            if s:
+                try:
+                    dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=KST)
+                    return int(dt.timestamp() * 1000)
+                except ValueError:
+                    pass
+    if isinstance(push_key, str) and len(push_key) >= 8:
+        ts = 0
+        ok = True
+        for ch in push_key[:8]:
+            idx = PUSH_CHARS.find(ch)
+            if idx < 0:
+                ok = False
+                break
+            ts = ts * 64 + idx
+        if ok and ts > 0:
+            return ts
+    return None
+
+
 def select_new_messages(messages, now_ms):
     """최근 24시간 메시지 중 클로드 마지막 메시지 이후의 새 메시지를 시간순으로 고른다.
 
@@ -133,9 +171,8 @@ def select_new_messages(messages, now_ms):
     for key, msg in messages.items():
         if not isinstance(msg, dict):
             continue
-        try:
-            ts = int(msg.get("ts"))
-        except (TypeError, ValueError):
+        ts = parse_ts_ms(msg.get("ts"), key)
+        if ts is None:
             continue
         speaker = str(msg.get("speaker") or "").strip()
         if speaker == "claude" and ts > last_claude_ts:
