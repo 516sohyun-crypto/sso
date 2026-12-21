@@ -51,7 +51,7 @@
     { id: 'etc', emoji: '📦', label: '기타', cls: 'ch-etc', chipCls: 'chip-etc',
       details: ['유튜브 쇼츠', '기타'] }
   ];
-  const SNS_INSTA_RE = /인스타|인스타그램|릴스|reels?|카드뉴스|ssososose|instagram/i;
+  const SNS_INSTA_RE = /인스타|인스타그램|릴스|reels?|카드뉴스|ssososose|edpapa0804|instagram/i;
   const SNS_BLOG_RE = /블로그|blog|네이버|naver|티스토리|tistory/i;
   const SNS_STATUS = ['제작 예정', '제작 중', 'QA 진행', '발행 완료', '업로드 완료'];
 
@@ -2079,7 +2079,7 @@
           '  "note": "메모",\n' +
           '  "ts": ' + Date.now() + '\n' +
           '}\n\n' +
-          '※ channel: blog(블로그) | insta(인스타) — 채널명이 없어도 제목·메모에 ‘릴스·인스타·@ssososose’가 있으면 insta로 판별해요.\n' +
+          '※ channel: blog(블로그) | insta(인스타) — 채널명이 없어도 제목·메모에 ‘릴스·인스타·@edpapa0804·@ssososose’가 있으면 insta로 판별해요.\n' +
           '※ channelDetail: 세부 채널(네이버 블로그 · 인스타 릴스 · 인스타 카드뉴스 …) — 없어도 돼요.\n' +
           '※ status: 제작 예정 | 제작 중 | QA 진행 | 발행 완료 | 업로드 완료\n' +
           '※ ‘업로드 완료’ 표시는 대표님이 화면에서 누르는 버튼이에요 → PATCH ' + base + '/office/sns/{id}.json {"uploaded": true, "uploadedAt": <밀리초>}'
