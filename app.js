@@ -51,7 +51,8 @@
     { id: 'etc', emoji: '📦', label: '기타', cls: 'ch-etc', chipCls: 'chip-etc',
       details: ['유튜브 쇼츠', '기타'] }
   ];
-  const SNS_INSTA_RE = /인스타|인스타그램|릴스|reels?|카드뉴스|ssososose|edpapa0804|instagram/i;
+  // @edpapa0804는 @ 핸들일 때만 인스타로 본다 — blog.naver.com/edpapa0804 같은 블로그 주소 오분류 방지
+  const SNS_INSTA_RE = /인스타|인스타그램|릴스|reels?|카드뉴스|ssososose|@edpapa0804|instagram/i;
   const SNS_BLOG_RE = /블로그|blog|네이버|naver|티스토리|tistory/i;
   const SNS_STATUS = ['제작 예정', '제작 중', 'QA 진행', '발행 완료', '업로드 완료'];
 
