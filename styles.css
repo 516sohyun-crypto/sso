@@ -343,10 +343,10 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
 .stat-value { font-size: 25px; font-weight: 800; color: #7a4f60; line-height: 1.15; letter-spacing: -0.02em; }
 .stat-label { font-size: 12.5px; color: var(--ink-faint); font-weight: 700; }
 
-/* 7명 체제: 넓은 화면은 4 + 3(가운데 정렬) 배치, 좁은 화면은 2열(마지막 카드 한 줄) */
+/* 6명 체제: 3열 × 2줄 배치 (아래 컴팩트 현황판 규칙이 모든 화면 폭에 적용) */
 .agents {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 .agent-card {
@@ -363,9 +363,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   box-shadow: 0 12px 26px -24px rgba(206, 140, 160, 0.75), inset 0 1px 0 #fff;
   transition: transform 0.18s ease, box-shadow 0.18s ease;
   min-width: 0;
-  grid-column: span 2;
 }
-.agent-card:nth-child(5) { grid-column: 2 / span 2; }
 .agent-card::before {
   content: "✧";
   position: absolute;
@@ -1195,7 +1193,7 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
   .stat-value { font-size: 20px; }
   .stat-label { font-size: 11px; letter-spacing: -0.03em; }
   .agents { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .agent-card, .agent-card:nth-child(5) { grid-column: auto; }
+  .agent-card { grid-column: auto; }
   .agent-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .agent-avatar-wrap { width: 70px; height: 70px; }
   .agent-role { min-height: 0; }
@@ -1300,14 +1298,13 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
 }
 
 /* ============================================================
-   💂‍♂️ AI 캐릭터 현황판 — 4열 × 2줄 컴팩트 배치 (아바타 36px)
+   💂‍♂️ AI 캐릭터 현황판 — 6명 3열 × 2줄 컴팩트 배치 (아바타 36px)
    ============================================================ */
 .agents {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 9px;
 }
-.agents .agent-card,
-.agents .agent-card:nth-child(5) {
+.agents .agent-card {
   grid-column: auto;
   padding: 12px 8px 10px;
   border-radius: 22px;
@@ -1337,7 +1334,6 @@ input:focus-visible, select:focus-visible, summary:focus-visible {
 @media (max-width: 760px) {
   .agents { gap: 6px; }
   .agents .agent-card,
-  .agents .agent-card:nth-child(5),
   .agents .agent-card:last-child:nth-child(odd) {
     grid-column: auto;
     padding: 9px 4px 8px;

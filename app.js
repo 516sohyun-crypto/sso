@@ -9,7 +9,7 @@
   /* ---------------------------------------------------------
      1. 상수 · 기본 데이터
      --------------------------------------------------------- */
-  // 2026-12-18 겨울 캐릭터 7종(512×512 JPG) — 현황판 카드 · 채팅 말풍선 · 체험단 카드 · 화자/필터 칩에 함께 쓴다
+  // 2026-12-25 제미나이 제외 → 6명 체제(겨울 캐릭터 512×512 JPG) — 현황판 카드 · 채팅 말풍선 · 체험단 카드 · 화자/필터 칩에 함께 쓴다
   const AGENTS = [
     { id: 'pickle', name: '피클', img: 'assets/characters/pickle-winter.jpg', tone: 'mint',
       role: '팀장 · 카톡1 위시 삭제 · 개인 비서' },
@@ -21,13 +21,27 @@
       role: '카톡1 체험단 신청 · 리뷰 플레이스 신청' },
     { id: 'muse2', name: '뮤즈2', img: 'assets/characters/muse2-winter.jpg', tone: 'sky',
       role: '카톡2 체험단 신청 · 블로그 관리' },
-    { id: 'gemini', name: '제미나이', img: 'assets/characters/gemini-winter.jpg', tone: 'lemon',
-      role: '정기 확인·협업' },
     { id: 'claude', name: '클로드', img: 'assets/characters/claude-winter.jpg', tone: 'rose',
       role: '정기 확인·협업' }
   ];
   const AGENT_MAP = {};
   AGENTS.forEach(function (a) { AGENT_MAP[a.id] = a; });
+
+  // 2026-12-25 제미나이 제외: 현황판·화자 선택 칩(AGENTS)에서는 빠졌지만
+  // 이미 Firebase office/messages에 쌓인 과거 기록이 깨지지 않도록 화자 표시용으로만 남긴다.
+  const RETIRED_AGENTS = {
+    gemini: { id: 'gemini', name: '제미나이', img: 'assets/characters/gemini-winter.jpg', tone: 'lemon',
+      role: '정기 확인·협업' }
+  };
+
+  function findAgentByName(name) {
+    for (let i = 0; i < AGENTS.length; i++) if (AGENTS[i].name === name) return AGENTS[i];
+    const retiredIds = Object.keys(RETIRED_AGENTS);
+    for (let i = 0; i < retiredIds.length; i++) {
+      if (RETIRED_AGENTS[retiredIds[i]].name === name) return RETIRED_AGENTS[retiredIds[i]];
+    }
+    return null;
+  }
 
   const OWNER = { id: 'owner', name: '대표(쏘님)', role: '대표 · 쏘님', tone: 'owner' };
   const SPEAKERS = [OWNER].concat(AGENTS);
@@ -1175,10 +1189,16 @@
   function resolveSpeaker(m) {
     if (m.speaker === 'owner') return OWNER;
     if (m.speaker && AGENT_MAP[m.speaker]) return AGENT_MAP[m.speaker];
+    if (m.speaker && RETIRED_AGENTS[m.speaker]) return RETIRED_AGENTS[m.speaker];   // 과거 제미나이 기록 표시용
     const name = String(m.name || '').trim();
     if (name) {
       for (let i = 0; i < AGENTS.length; i++) {
         if (AGENTS[i].name === name || AGENTS[i].id === name.toLowerCase()) return AGENTS[i];
+      }
+      const retiredIds = Object.keys(RETIRED_AGENTS);
+      for (let i = 0; i < retiredIds.length; i++) {
+        const ra = RETIRED_AGENTS[retiredIds[i]];
+        if (ra.name === name || ra.id === name.toLowerCase()) return ra;
       }
       if (/대표|쏘님|owner/i.test(name)) return OWNER;
     }
@@ -1427,7 +1447,7 @@
   }
 
   function ownerAvatarEl(name, extraClass) {
-    const owner = AGENTS.find(function (a) { return a.name === name; });
+    const owner = findAgentByName(name);
     const av = el('div', 'camp-avatar' + (owner ? ' tone-' + owner.tone : '') + (extraClass ? ' ' + extraClass : ''));
     if (owner) {
       const img = el('img');
@@ -1789,7 +1809,7 @@
       const count = name === '전체'
         ? state.campaigns.length
         : state.campaigns.filter(function (c) { return c.owner === name; }).length;
-      const agent = AGENTS.find(function (a) { return a.name === name; });
+      const agent = findAgentByName(name);
       const btn = el('button', 'chip' + (agent ? ' chip-owner' : '') + (state.campaignFilter === name ? ' active' : ''));
       btn.type = 'button';
       btn.setAttribute('aria-pressed', state.campaignFilter === name ? 'true' : 'false');
@@ -2064,7 +2084,7 @@
           '  "text": "오늘 할 일 완료!",\n' +
           '  "ts": ' + Date.now() + '\n' +
           '}\n\n' +
-          '※ speaker: pickle | ruby | sapphire | muse1 | muse2 | gemini | claude | owner  (name·role은 생략해도 화면에 자동 표시)\n' +
+          '※ speaker: pickle | ruby | sapphire | muse1 | muse2 | claude | owner  (name·role은 생략해도 화면에 자동 표시)\n' +
           '※ ts(밀리초)를 꼭 넣어 주세요. 근무 상태가 ts를 기준(매일 아침 6시 이후 보고 여부)으로 자동 판정돼요.'
       },
       {
